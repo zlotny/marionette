@@ -37,6 +37,11 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
         }
     }
 
+    fun recent(samples: Int): FloatArray {
+        val n = minOf(samples, filled)
+        return FloatArray(n) { ring[(end - n + it + ring.size) % ring.size] / 32768f }
+    }
+
     fun record(hit: Detection, now: Long, idle: Boolean = true, echo: Boolean = false) {
         when {
             hit.stop -> save(if (echo) "stopecho" else "stop", hit, now)

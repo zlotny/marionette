@@ -45,6 +45,7 @@ class AcousticWakeDetector(
     private val stopTracks = stopTemplates.filter { it.size >= MIN_TEMPLATE_FRAMES }.map { Track(it, limit(it, noise, speech + stopSpeech)) }
     private var hop = 0
     private val levels = ArrayDeque<Float>()
+    private val loud = ArrayDeque<Boolean>()
     private val pending = FloatArray(HOP_SAMPLES * 4)
     private var pendingCount = 0
     private val melInput = FloatArray(MEL_CONTEXT_SAMPLES + HOP_SAMPLES)
@@ -61,6 +62,7 @@ class AcousticWakeDetector(
         stopTracks.forEach { it.reset() }
         melFrames.clear()
         levels.clear()
+        loud.clear()
         pendingCount = 0
         melInput.fill(0f)
         quietHops = Int.MAX_VALUE / 2
@@ -110,7 +112,10 @@ class AcousticWakeDetector(
         melInput.copyInto(melInput, 0, HOP_SAMPLES, HOP_SAMPLES + MEL_CONTEXT_SAMPLES)
         mel.takeLast(HOP_SAMPLES / 160).forEach { melFrames.addLast(it) }
         while (melFrames.size > SpeechEmbedder.WINDOW) melFrames.removeFirst()
-        quietHops = if (gate.isQuiet(pending, HOP_SAMPLES)) quietHops + 1 else 0
+        val quiet = gate.isQuiet(pending, HOP_SAMPLES)
+        quietHops = if (quiet) quietHops + 1 else 0
+        loud.addLast(!quiet)
+        while (loud.size > SUSTAIN_HOPS) loud.removeFirst()
         levels.addLast(levelDbfs(pending, HOP_SAMPLES))
         while (levels.size > LEVEL_HOPS) levels.removeFirst()
         framesSinceWake++
@@ -133,8 +138,7 @@ class AcousticWakeDetector(
         val stopVotes = votes(stopTracks, stopScores, stopThreshold(threshold))
         val wakeVotes = votes(wakeTracks, wakeScores, threshold)
         val stopHit = stopVotes > 0
-        val usable = wakeTracks.count { it.limit >= threshold }.coerceAtLeast(1)
-        val wakeHit = wakeVotes >= minOf(VOTES, usable) && levels.max() >= minPhraseDbfs
+        val wakeHit = wakeVotes >= minOf(VOTES, wakeTracks.size) && levels.max() >= minPhraseDbfs && loud.count { it } >= MIN_LOUD_HOPS
         val stop = stopVotes > 0 && stopHit && framesSinceStop * SpeechEmbedder.STEP_SECONDS > REFRACTORY_SECONDS
         val wake = !stop && wakeVotes > 0 && wakeHit && framesSinceWake * SpeechEmbedder.STEP_SECONDS > REFRACTORY_SECONDS
         if (stop) framesSinceStop = 0
@@ -161,6 +165,8 @@ class AcousticWakeDetector(
         private const val STOP_THRESHOLD = 0.16f
         private const val VOTE_HOPS = 4
         private const val LEVEL_HOPS = 20
+        private const val SUSTAIN_HOPS = 12
+        private const val MIN_LOUD_HOPS = 3
         fun levelDbfs(pcm: FloatArray, count: Int, offset: Int = 0): Float {
             var sum = 0.0
             for (i in offset until offset + count) {

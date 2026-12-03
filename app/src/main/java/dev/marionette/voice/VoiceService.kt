@@ -504,7 +504,8 @@ class VoiceService : LifecycleService() {
                     Mode.WAKE, Mode.BUSY -> detector?.let { d ->
                         val working = mode == Mode.BUSY || graph.agent.busy.value
                         hits.push(pcm, n)
-                        d.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = working || stopTests > 0)?.let { hit ->
+                        d.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = working || stopTests > 0)?.let { detected ->
+                            val hit = if (detected.wake && !voiced()) detected.copy(wake = false, blocked = true) else detected
                             val echo = hit.stop && (agentSaidStop() || agentVoiceMatches(d, hit))
                             hits.record(hit, now, idle = !working, echo = echo)
                             if (hit.stop && !echo) onStopPhrase(now, working)
@@ -537,6 +538,14 @@ class VoiceService : LifecycleService() {
             record.release()
         }
         return false
+    }
+
+    private fun voiced(): Boolean {
+        val vad = vad ?: return true
+        val windows = runCatching { vad.speechWindows(hits.recent(VOICED_SAMPLES), GATE_SPEECH_PROBABILITY) }
+            .onFailure { Logger.w("Wake voice check failed", it) }.getOrNull() ?: return true
+        if (windows < MIN_VOICED_WINDOWS) Logger.i("Wake ignored: no voice ($windows speech windows)")
+        return windows >= MIN_VOICED_WINDOWS
     }
 
     private fun onWakeWord(score: Float, now: Long, deferred: Boolean) {
@@ -1384,6 +1393,8 @@ class VoiceService : LifecycleService() {
         private const val RESUME_GRACE_MILLIS = 700L
         private const val VOICE_GONE_GRACE_MILLIS = 1_000L
         private const val GATE_SPEECH_PROBABILITY = 0.5f
+        private const val VOICED_SAMPLES = AudioSpec.SAMPLE_RATE * 3 / 2
+        private const val MIN_VOICED_WINDOWS = 4
         private const val MIC_RETRY_MIN_MILLIS = 500L
         private const val MIC_RETRY_MAX_MILLIS = 30_000L
         private const val MIN_GRACE_MILLIS = 350L

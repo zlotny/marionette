@@ -41,6 +41,16 @@ class Vad(assets: AssetManager) : AutoCloseable {
         return maxProbability
     }
 
+    fun speechWindows(samples: FloatArray, threshold: Float): Int {
+        reset()
+        var count = 0
+        for (start in 0..samples.size - WINDOW step WINDOW) {
+            if (infer(samples.copyOfRange(start, start + WINDOW)) >= threshold) count++
+        }
+        reset()
+        return count
+    }
+
     private fun infer(window: FloatArray): Float {
         val input = context + window
         window.copyInto(context, 0, WINDOW - CONTEXT)
