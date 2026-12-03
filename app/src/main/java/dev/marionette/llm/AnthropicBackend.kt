@@ -113,9 +113,21 @@ class AnthropicBackend(
             putJsonArray("content") {
                 turn.forEach { message ->
                     when (message) {
-                        is ChatMessage.User -> addJsonObject {
-                            put("type", "text")
-                            put("text", message.text)
+                        is ChatMessage.User -> {
+                            message.imagesJpeg.forEach { jpeg ->
+                                addJsonObject {
+                                    put("type", "image")
+                                    putJsonObject("source") {
+                                        put("type", "base64")
+                                        put("media_type", "image/jpeg")
+                                        put("data", jpeg)
+                                    }
+                                }
+                            }
+                            addJsonObject {
+                                put("type", "text")
+                                put("text", message.text)
+                            }
                         }
                         is ChatMessage.Assistant -> if (message.native.isNotEmpty()) {
                             message.native.forEach { add(it) }

@@ -46,6 +46,7 @@ data class Turn(
     val quiet: Boolean = false,
     val undelivered: Boolean = false,
     val replySpoken: Boolean = false,
+    val attachments: List<String> = emptyList(),
 )
 
 @Serializable

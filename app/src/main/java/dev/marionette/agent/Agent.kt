@@ -170,7 +170,8 @@ class Agent(
         if (startsNewChat(source, settings.current)) conversation.newChat()
         syncHistory(conversation.current.value)
         turnChat = conversation.current.value.id
-        conversation.start(Turn(id, input, source))
+        val attached = Attachments.take()
+        conversation.start(Turn(id, input, source, attachments = attached.map { it.label }))
         _busy.value = true
         val trace = TraceBuilder(id, input, source)
         try {
@@ -179,7 +180,7 @@ class Agent(
             turnMessage = null
             MarionetteAccessibilityService.instance?.forgetScreen()
             delivering?.let { withTimeoutOrNull(DELIVERY_WAIT_MILLIS) { it.join() } }
-            val result = loop(id, input, source, trace, onProgress, onQuiet)
+            val result = loop(id, input, source, trace, onProgress, onQuiet, attached)
             conversation.update(id) { turn ->
                 val steps = if (result.spoken) turn.steps.filterNot { it is Note && it.text == result.text } else turn.steps
                 turn.copy(reply = result.text, status = TurnStatus.ANSWERED, replySpoken = result.spoken, steps = steps)
@@ -214,7 +215,7 @@ class Agent(
 
     private class Reply(val text: String, val spoken: Boolean = false)
 
-    private suspend fun loop(id: Long, input: String, source: TurnSource, trace: TraceBuilder, onProgress: (String) -> Unit, onQuiet: () -> Unit): Reply {
+    private suspend fun loop(id: Long, input: String, source: TurnSource, trace: TraceBuilder, onProgress: (String) -> Unit, onQuiet: () -> Unit, attached: List<PendingAttachment>): Reply {
         val s = settings.current
         val chat = conversation.current.value
         val config = backendConfig(s, chat)
@@ -265,7 +266,7 @@ class Agent(
             watcher?.cancel()
             throw e
         }
-        val message = ChatMessage.User(SystemPrompt.withContext(SharedContent.prompt(input, SharedContent.take()), contextBlock))
+        val message = ChatMessage.User(SystemPrompt.withContext(Attachments.prompt(input, attached), contextBlock), attached.mapNotNull { it.jpeg })
         pending += message
         history.replaceAll { compact(it) }
         history += message
@@ -573,6 +574,7 @@ class Agent(
     }
 
     private fun compact(message: ChatMessage): ChatMessage = when {
+        message is ChatMessage.User && message.imagesJpeg.isNotEmpty() -> message.copy(text = message.text + "\n(${message.imagesJpeg.size} image(s) were attached earlier.)", imagesJpeg = emptyList())
         message is ChatMessage.Assistant && message.native.any { it.string("type") in THINKING_BLOCKS } ->
             message.copy(native = message.native.filterNot { it.string("type") in THINKING_BLOCKS })
         message !is ChatMessage.ToolResult -> message

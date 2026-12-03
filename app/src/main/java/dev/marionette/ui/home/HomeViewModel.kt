@@ -1,5 +1,6 @@
 package dev.marionette.ui.home
 
+import dev.marionette.agent.Attachments
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.marionette.MarionetteApp
@@ -27,7 +28,7 @@ class HomeViewModel : ViewModel() {
 
     fun send(text: String) {
         val trimmed = text.trim()
-        if (trimmed.isNotEmpty()) graph.agent.submit(trimmed, TurnSource.TEXT)
+        if (trimmed.isNotEmpty() || Attachments.pending.value.isNotEmpty()) graph.agent.submit(trimmed, TurnSource.TEXT)
     }
 
     fun stop() = graph.agent.cancel()

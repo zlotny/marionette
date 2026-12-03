@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#FF121318</color>
+    <color name="background">#FF18120C</color>
     <color name="widget_background">#F2201C18</color>
     <color name="widget_accent">#FFE2A93F</color>
     <color name="widget_text">#FFF3ECE4</color>

@@ -1,5 +1,8 @@
 package dev.marionette.ui.home
 
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.Add
+import dev.marionette.agent.Attachments
 import dev.marionette.MarionetteApp
 import dev.marionette.ui.OpenTarget
 import dev.marionette.ui.AppRequests
@@ -384,16 +387,16 @@ private fun AccessBanner(onReview: () -> Unit) {
     Surface(
         onClick = onReview,
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.primaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.s),
     ) {
         Row(Modifier.heightIn(min = 56.dp).padding(start = Space.l, end = Space.l, top = Space.s, bottom = Space.s), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.size(Space.m))
             Text(
                 stringResource(R.string.home_banner_missing, agentName()),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.size(Space.m))
@@ -401,7 +404,7 @@ private fun AccessBanner(onReview: () -> Unit) {
                 stringResource(R.string.home_banner_fix),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
     }
@@ -545,7 +548,16 @@ private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier) {
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
-                    Text(turn.input, Modifier.padding(horizontal = Space.l, vertical = Space.m), style = MaterialTheme.typography.bodyLarge)
+                    Column(Modifier.padding(horizontal = Space.l, vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        turn.attachments.forEach { label ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.AttachFile, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.size(Space.xs))
+                                Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        if (turn.input.isNotBlank()) Text(turn.input, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
         }
@@ -683,8 +695,12 @@ private fun Composer(busy: Boolean, onSend: (String) -> Unit, onStop: () -> Unit
         delay(KEYBOARD_FOCUS_DELAY_MILLIS)
         runCatching { focus.requestFocus() }
     }
+    val attached by Attachments.pending.collectAsStateWithLifecycle()
+    var attaching by remember { mutableStateOf(false) }
+    val attach = rememberAttacher()
+    if (attaching) AttachSheet(onPick = attach, onDismiss = { attaching = false })
     val send = {
-        if (text.isNotBlank()) {
+        if (text.isNotBlank() || attached.isNotEmpty()) {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             onSend(text)
             text = ""
@@ -699,7 +715,12 @@ private fun Composer(busy: Boolean, onSend: (String) -> Unit, onStop: () -> Unit
             .widthIn(max = Space.readable)
             .padding(horizontal = Space.l, vertical = Space.s),
     ) {
-        Row(Modifier.padding(start = Space.s, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+        Column {
+        PendingAttachments(Modifier.padding(start = Space.m, end = Space.m, top = Space.s))
+        Row(Modifier.padding(start = Space.xs, end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { attaching = true }, enabled = !busy) {
+                Icon(Icons.Rounded.Add, stringResource(R.string.attach_title))
+            }
             TextField(
                 value = text,
                 onValueChange = {
@@ -728,7 +749,7 @@ private fun Composer(busy: Boolean, onSend: (String) -> Unit, onStop: () -> Unit
             )
             val mode = when {
                 busy -> 0
-                text.isNotBlank() -> 1
+                text.isNotBlank() || attached.isNotEmpty() -> 1
                 else -> 2
             }
             AnimatedContent(
@@ -763,6 +784,7 @@ private fun Composer(busy: Boolean, onSend: (String) -> Unit, onStop: () -> Unit
                     ) { Icon(Icons.Rounded.Mic, stringResource(R.string.home_talk)) }
                 }
             }
+        }
         }
     }
 }

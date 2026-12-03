@@ -910,9 +910,17 @@
     <string name="shortcut_pause">Pause or resume listening</string>
     <string name="progress_title">%1$s is working</string>
     <string name="share_target">Ask Marionette</string>
-    <string name="share_received">Say what to do with it</string>
     <string name="widget_description">Talk to your agent and see its last answer.</string>
     <string name="widget_listening">Listening for your wake phrase</string>
     <string name="widget_paused">Listening paused</string>
     <string name="widget_hint">Tap the mic to talk</string>
+    <string name="attach_title">Attach</string>
+    <string name="attach_camera">Take a photo</string>
+    <string name="attach_gallery">Photos</string>
+    <string name="attach_file">File or PDF</string>
+    <string name="attach_contact">Contact</string>
+    <string name="attach_location">My location</string>
+    <string name="attach_clipboard">Paste from clipboard</string>
+    <string name="attach_remove">Remove</string>
+    <string name="attach_photo_label">Photo</string>
 </resources>

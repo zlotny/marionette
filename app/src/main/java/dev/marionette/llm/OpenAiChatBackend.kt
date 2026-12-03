@@ -106,7 +106,22 @@ class OpenAiChatBackend(
                 when (message) {
                     is ChatMessage.User -> addJsonObject {
                         put("role", "user")
-                        put("content", message.text)
+                        if (message.imagesJpeg.isEmpty()) {
+                            put("content", message.text)
+                        } else {
+                            putJsonArray("content") {
+                                addJsonObject {
+                                    put("type", "text")
+                                    put("text", message.text)
+                                }
+                                message.imagesJpeg.forEach { jpeg ->
+                                    addJsonObject {
+                                        put("type", "image_url")
+                                        putJsonObject("image_url") { put("url", "data:image/jpeg;base64,$jpeg") }
+                                    }
+                                }
+                            }
+                        }
                     }
                     is ChatMessage.Assistant -> addJsonObject {
                         put("role", "assistant")

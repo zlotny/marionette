@@ -1,88 +1,84 @@
 package dev.marionette.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import dev.marionette.ui.components.LocalMotion
 import dev.marionette.ui.components.rememberMotion
 
-private val LightFallback = lightColorScheme(
-    primary = Color(0xFF4F5BD5),
+private val LightBrand = lightColorScheme(
+    primary = Color(0xFF855400),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDFE0FF),
-    onPrimaryContainer = Color(0xFF0B1365),
-    secondary = Color(0xFF5C5D72),
+    primaryContainer = Color(0xFFFFDDB3),
+    onPrimaryContainer = Color(0xFF2A1800),
+    secondary = Color(0xFF6F5B40),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE1E0F9),
-    onSecondaryContainer = Color(0xFF191A2C),
-    tertiary = Color(0xFF8E4585),
+    secondaryContainer = Color(0xFFFBDEBC),
+    onSecondaryContainer = Color(0xFF271904),
+    tertiary = Color(0xFF9C4058),
     onTertiary = Color.White,
-    onTertiaryContainer = Color(0xFF3A0035),
-    surfaceVariant = Color(0xFFE3E1EC),
-    onSurfaceVariant = Color(0xFF46464F),
-    outline = Color(0xFF767680),
-    outlineVariant = Color(0xFFC7C5D0),
-    inversePrimary = Color(0xFFBCC2FF),
-    surfaceTint = Color(0xFF4F5BD5),
-    tertiaryContainer = Color(0xFFFFD7F3),
-    background = Color(0xFFFBF8FF),
-    surface = Color(0xFFFBF8FF),
+    tertiaryContainer = Color(0xFFFFD9DF),
+    onTertiaryContainer = Color(0xFF400016),
+    background = Color(0xFFFFF8F4),
+    onBackground = Color(0xFF211A14),
+    surface = Color(0xFFFFF8F4),
+    onSurface = Color(0xFF211A14),
+    surfaceVariant = Color(0xFFF0E0D0),
+    onSurfaceVariant = Color(0xFF50453A),
+    outline = Color(0xFF827568),
+    outlineVariant = Color(0xFFD4C4B5),
+    inversePrimary = Color(0xFFFFB951),
+    inverseSurface = Color(0xFF372F28),
+    inverseOnSurface = Color(0xFFFCEEE4),
+    surfaceTint = Color(0xFF855400),
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF5F2FA),
-    surfaceContainer = Color(0xFFEFEDF4),
-    surfaceContainerHigh = Color(0xFFE9E7EF),
-    surfaceContainerHighest = Color(0xFFE3E1E9),
+    surfaceContainerLow = Color(0xFFFCF2EA),
+    surfaceContainer = Color(0xFFF6ECE4),
+    surfaceContainerHigh = Color(0xFFF0E6DE),
+    surfaceContainerHighest = Color(0xFFEBE0D9),
 )
 
-private val DarkFallback = darkColorScheme(
-    primary = Color(0xFFBCC2FF),
-    onPrimary = Color(0xFF1E2A92),
-    primaryContainer = Color(0xFF3641BB),
-    onPrimaryContainer = Color(0xFFDFE0FF),
-    secondary = Color(0xFFC5C4DD),
-    onSecondary = Color(0xFF2E2F42),
-    secondaryContainer = Color(0xFF454559),
-    onSecondaryContainer = Color(0xFFE1E0F9),
-    tertiary = Color(0xFFFFADE9),
-    onTertiary = Color(0xFF570F52),
-    onTertiaryContainer = Color(0xFFFFD7F3),
-    surfaceVariant = Color(0xFF46464F),
-    onSurfaceVariant = Color(0xFFC7C5D0),
-    outline = Color(0xFF90909A),
-    outlineVariant = Color(0xFF46464F),
-    inversePrimary = Color(0xFF4F5BD5),
-    surfaceTint = Color(0xFFBCC2FF),
-    tertiaryContainer = Color(0xFF72296B),
-    background = Color(0xFF121318),
-    surface = Color(0xFF121318),
-    surfaceContainerLowest = Color(0xFF0D0E13),
-    surfaceContainerLow = Color(0xFF1A1B21),
-    surfaceContainer = Color(0xFF1F1F25),
-    surfaceContainerHigh = Color(0xFF292A2F),
-    surfaceContainerHighest = Color(0xFF34343A),
+private val DarkBrand = darkColorScheme(
+    primary = Color(0xFFFFB951),
+    onPrimary = Color(0xFF462A00),
+    primaryContainer = Color(0xFF643F00),
+    onPrimaryContainer = Color(0xFFFFDDB3),
+    secondary = Color(0xFFDEC2A2),
+    onSecondary = Color(0xFF3E2D16),
+    secondaryContainer = Color(0xFF56432A),
+    onSecondaryContainer = Color(0xFFFBDEBC),
+    tertiary = Color(0xFFFFB1C1),
+    onTertiary = Color(0xFF5F112A),
+    tertiaryContainer = Color(0xFF7D2940),
+    onTertiaryContainer = Color(0xFFFFD9DF),
+    background = Color(0xFF18120C),
+    onBackground = Color(0xFFEDE0D5),
+    surface = Color(0xFF18120C),
+    onSurface = Color(0xFFEDE0D5),
+    surfaceVariant = Color(0xFF50453A),
+    onSurfaceVariant = Color(0xFFD4C4B5),
+    outline = Color(0xFF9D8E81),
+    outlineVariant = Color(0xFF50453A),
+    inversePrimary = Color(0xFF855400),
+    inverseSurface = Color(0xFFEDE0D5),
+    inverseOnSurface = Color(0xFF372F28),
+    surfaceTint = Color(0xFFFFB951),
+    surfaceContainerLowest = Color(0xFF120D07),
+    surfaceContainerLow = Color(0xFF211A13),
+    surfaceContainer = Color(0xFF251E17),
+    surfaceContainerHigh = Color(0xFF302821),
+    surfaceContainerHighest = Color(0xFF3B332B),
 )
 
 @Composable
-fun colorScheme(dark: Boolean = isSystemInDarkTheme()): ColorScheme {
-    val context = LocalContext.current
-    return when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-        dark -> DarkFallback
-        else -> LightFallback
-    }
-}
+fun colorScheme(dark: Boolean = isSystemInDarkTheme()): ColorScheme = if (dark) DarkBrand else LightBrand
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
