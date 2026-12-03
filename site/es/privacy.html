@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Privacidad · Marionette</title>
+<meta name="description" content="Qué guarda Marionette en tu móvil, qué envía y a quién.">
+<link rel="canonical" href="https://marionette.ndrs.es/es/privacy.html">
+<link rel="alternate" hreflang="en" href="https://marionette.ndrs.es/privacy.html">
+<link rel="alternate" hreflang="es" href="https://marionette.ndrs.es/es/privacy.html">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<script>
+(() => {
+  let theme = null;
+  try { theme = localStorage.getItem("theme"); } catch (e) {}
+  if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main class="doc">
+<a class="textlink back" href="./">Marionette</a>
+<h1>Privacidad</h1>
+<p>Marionette no tiene servidores propios, ni cuentas, ni analíticas. Esta página lista todo lo que guarda la app y todo lo que envía.</p>
+
+<h2>Lo que se queda en tu móvil</h2>
+<ul>
+  <li>Tu frase de activación, sus grabaciones, tu lectura con voz normal y las activaciones que revisas.</li>
+  <li>Tus chats, el historial de actividad y las acciones programadas.</li>
+  <li>Tus claves de API y los datos de emparejamiento, cifrados con el almacén de claves de Android. La app no hace copias de seguridad de ellos.</li>
+  <li>La detección de la frase de activación siempre funciona en el móvil. Nada sale del móvil hasta que hablas con Marionette.</li>
+</ul>
+
+<h2>Lo que sale, y adónde</h2>
+<ul>
+  <li><b>Tus peticiones</b> y el contexto del móvil que permitas (hora, ubicación, batería y los demás interruptores de Ajustes, Contexto) van al proveedor de agente o de modelo que elijas.</li>
+  <li><b>Tu voz</b> va al proveedor de reconocimiento que elijas, si eliges uno en la nube. Con las opciones del teléfono o Parakeet se queda en el móvil.</li>
+  <li><b>Las respuestas</b> van al proveedor de voz que elijas, si eliges una voz en la nube. La voz del teléfono y Phonon funcionan en el móvil.</li>
+  <li><b>Las búsquedas de sitios</b> van a servicios de OpenStreetMap (Photon, Nominatim, Overpass), o a Google Places si añades una clave de Google.</li>
+  <li><b>Las descargas de modelos</b> (Parakeet, Phonon) vienen de las publicaciones del proyecto en GitHub, solo cuando las pides.</li>
+  <li><b>La búsqueda de actualizaciones</b> pregunta a GitHub una vez al día por la última versión. No envía nada sobre ti, y puedes desactivarla en Ajustes, Acerca de.</li>
+</ul>
+
+<h2>Tu control</h2>
+<ul>
+  <li>Cada herramienta, permiso y confirmación es un interruptor. El control de la pantalla está desactivado hasta que lo actives.</li>
+  <li>Puedes borrar los chats, las grabaciones y el historial de actividad cuando quieras. Al desinstalar la app se borra todo lo que guardó.</li>
+</ul>
+
+<h2>Proveedores</h2>
+<p>Los proveedores que elijas tratan tus datos según sus propias condiciones. Lee la política de privacidad de cada uno que conectes.</p>
+
+<h2>Contacto</h2>
+<p>Dudas o problemas: <a class="textlink" href="https://github.com/zlotny/marionette/issues">abre una incidencia en GitHub</a>.</p>
+</main>
+</body>
+</html>

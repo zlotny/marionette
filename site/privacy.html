@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Privacy · Marionette</title>
+<meta name="description" content="What Marionette keeps on your phone and what it sends, and to whom.">
+<link rel="canonical" href="https://marionette.ndrs.es/privacy.html">
+<link rel="alternate" hreflang="en" href="https://marionette.ndrs.es/privacy.html">
+<link rel="alternate" hreflang="es" href="https://marionette.ndrs.es/es/privacy.html">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script>
+(() => {
+  let theme = null;
+  try { theme = localStorage.getItem("theme"); } catch (e) {}
+  if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="doc">
+<a class="textlink back" href="./">Marionette</a>
+<h1>Privacy</h1>
+<p>Marionette has no servers of its own, no accounts and no analytics. This page lists everything the app keeps and everything it sends.</p>
+
+<h2>What stays on your phone</h2>
+<ul>
+  <li>Your wake phrase, its recordings, your normal-voice reading and the activations you review.</li>
+  <li>Your chats, the activity history and the scheduled actions.</li>
+  <li>Your API keys and pairing data, encrypted with the Android Keystore. The app makes no backups of them.</li>
+  <li>Wake phrase detection always runs on the phone. Nothing leaves the phone until you speak to Marionette.</li>
+</ul>
+
+<h2>What goes out, and where</h2>
+<ul>
+  <li><b>Your requests</b> and the phone context you allow (time, location, battery and the other switches in Settings, Context) go to the agent or model provider you choose.</li>
+  <li><b>Your voice</b> goes to the speech provider you choose for recognition, if you choose a cloud one. With the phone or Parakeet options it stays on the phone.</li>
+  <li><b>Replies</b> go to the voice provider you choose, if you choose a cloud voice. The phone voice and Phonon run on the phone.</li>
+  <li><b>Place searches</b> go to OpenStreetMap services (Photon, Nominatim, Overpass), or to Google Places if you add a Google key.</li>
+  <li><b>Model downloads</b> (Parakeet, Phonon) come from the project's GitHub releases, only when you ask for them.</li>
+  <li><b>The update check</b> asks GitHub once a day for the latest version. It sends nothing about you, and you can turn it off in Settings, About.</li>
+</ul>
+
+<h2>Your control</h2>
+<ul>
+  <li>Every tool, permission and confirmation is a switch. Screen control stays off until you turn it on.</li>
+  <li>You can delete chats, recordings and activity history at any time. Uninstalling the app removes everything it stored.</li>
+</ul>
+
+<h2>Providers</h2>
+<p>The providers you choose process your data under their own terms. Read the privacy policy of each one you connect.</p>
+
+<h2>Contact</h2>
+<p>Questions or problems: <a class="textlink" href="https://github.com/zlotny/marionette/issues">open an issue on GitHub</a>.</p>
+</main>
+</body>
+</html>
