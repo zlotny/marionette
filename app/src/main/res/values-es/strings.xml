@@ -239,7 +239,7 @@
     <string name="wake_training_next_use">Listo. Sigue usándolo: cuando se active por error, toca Falsa y aprende.</string>
     <string name="activations_title">Activaciones</string>
     <string name="activations_entry_body">Qué lo activó y qué casi lo hizo. Escúchalas y marca las falsas.</string>
-    <string name="activations_intro">Activaciones, frases de parada y casi activaciones recientes, primero las nuevas. Marca una activación como falsa y los sonidos parecidos dejarán de activarlo. Desmárcala para deshacerlo.</string>
+    <string name="activations_intro">Activaciones, frases de parada y casi activaciones recientes, primero las nuevas. Marca una activación o una frase de parada como falsa y los sonidos parecidos dejarán de dispararla. Desmárcala para deshacerlo.</string>
     <string name="activations_group_wakes">Activaciones</string>
     <string name="activations_group_stops">Frases de parada</string>
     <string name="activations_group_near">Casi activaciones</string>
@@ -250,6 +250,8 @@
     <string name="activations_wake">Activación</string>
     <string name="activations_false_wake">Activación falsa</string>
     <string name="activations_stop">Frase de parada</string>
+    <string name="activations_false_stop">Parada falsa</string>
+    <string name="activations_stop_echo">Ignorada: su propia voz</string>
     <string name="activations_near">Casi activación</string>
     <string name="activations_privacy">Estas grabaciones se quedan en tu móvil. Solo se guardan las últimas.</string>
     <string name="quiet_hours">Horas de silencio</string>

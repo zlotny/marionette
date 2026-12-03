@@ -15,6 +15,7 @@ class AcousticWakeDetector(
     stopTemplates: List<List<FloatArray>> = emptyList(),
     speech: List<List<FloatArray>> = emptyList(),
     private val minPhraseDbfs: Float = Float.NEGATIVE_INFINITY,
+    stopSpeech: List<List<FloatArray>> = emptyList(),
 ) {
 
     private class Track(val template: List<FloatArray>, val limit: Float = Float.POSITIVE_INFINITY) {
@@ -41,7 +42,7 @@ class AcousticWakeDetector(
 
     private val noise = NoiseProbe.embeddings(embedder)
     private val wakeTracks = wakeTemplates.filter { it.size >= MIN_TEMPLATE_FRAMES }.map { Track(it, limit(it, noise, speech)) }
-    private val stopTracks = stopTemplates.filter { it.size >= MIN_TEMPLATE_FRAMES }.map { Track(it, limit(it, noise, speech)) }
+    private val stopTracks = stopTemplates.filter { it.size >= MIN_TEMPLATE_FRAMES }.map { Track(it, limit(it, noise, speech + stopSpeech)) }
     private var hop = 0
     private val levels = ArrayDeque<Float>()
     private val pending = FloatArray(HOP_SAMPLES * 4)
@@ -66,6 +67,13 @@ class AcousticWakeDetector(
     }
 
     val stopArmed: Boolean get() = stopTracks.isNotEmpty()
+
+    fun stopThreshold(threshold: Float): Float = maxOf(threshold, STOP_THRESHOLD)
+
+    fun stopScore(frames: List<FloatArray>): Float = stopTracks.minOfOrNull { track ->
+        val probe = Track(track.template)
+        frames.minOfOrNull { probe.push(it) } ?: Float.POSITIVE_INFINITY
+    } ?: Float.POSITIVE_INFINITY
 
     val wakeUsable: Int get() = wakeTracks.count { it.limit >= WakeSensitivity.MIN_THRESHOLD }
 
@@ -122,7 +130,7 @@ class AcousticWakeDetector(
         val stopScores = if (stopping) stopTracks.map { it.push(frame) } else emptyList()
         val wakeScore = wakeScores.minOrNull() ?: Float.POSITIVE_INFINITY
         val stopScore = stopScores.minOrNull() ?: Float.POSITIVE_INFINITY
-        val stopVotes = votes(stopTracks, stopScores, maxOf(threshold, STOP_THRESHOLD))
+        val stopVotes = votes(stopTracks, stopScores, stopThreshold(threshold))
         val wakeVotes = votes(wakeTracks, wakeScores, threshold)
         val stopHit = stopVotes > 0
         val usable = wakeTracks.count { it.limit >= threshold }.coerceAtLeast(1)

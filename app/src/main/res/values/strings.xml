@@ -240,7 +240,7 @@
     <string name="wake_training_next_use">Ready. Keep using it: when it wakes by mistake, tap False and it learns.</string>
     <string name="activations_title">Activations</string>
     <string name="activations_entry_body">What woke it, what almost did. Play them and mark false wakes.</string>
-    <string name="activations_intro">Recent wakes, stop phrases and near misses, newest first. Mark a wake as false and similar sounds stop waking it. Unmark it to undo.</string>
+    <string name="activations_intro">Recent wakes, stop phrases and near misses, newest first. Mark a wake or a stop phrase as false and similar sounds stop triggering it. Unmark it to undo.</string>
     <string name="activations_group_wakes">Wakes</string>
     <string name="activations_group_stops">Stop phrases</string>
     <string name="activations_group_near">Near misses</string>
@@ -251,6 +251,8 @@
     <string name="activations_wake">Wake</string>
     <string name="activations_false_wake">False wake</string>
     <string name="activations_stop">Stop phrase</string>
+    <string name="activations_false_stop">False stop</string>
+    <string name="activations_stop_echo">Ignored: own voice</string>
     <string name="activations_near">Near miss</string>
     <string name="activations_privacy">These recordings stay on your phone. Only the latest are kept.</string>
     <string name="quiet_hours">Quiet hours</string>

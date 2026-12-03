@@ -61,6 +61,7 @@ import dev.marionette.voice.stt.SpeechToText
 import dev.marionette.voice.stt.SttException
 import dev.marionette.voice.stt.SttSession
 import dev.marionette.voice.wake.AcousticWakeDetector
+import dev.marionette.voice.wake.Detection
 import dev.marionette.voice.wake.FalseWakes
 import dev.marionette.voice.wake.SpeechEmbedder
 import dev.marionette.voice.wake.StopPhrases
@@ -112,6 +113,7 @@ class VoiceService : LifecycleService() {
     private val userSpeech by lazy { WakeSpeech(this) }
     private val hits by lazy { WakeHitRecorder(WakeHitRecorder.dir(this)) }
     private val falseWakes by lazy { FalseWakes(this) }
+    private val falseStops by lazy { FalseWakes(this, "false-stops") }
     private val stopPhrases by lazy { StopPhrases(this) }
     private val speaker by lazy { Speaker(this, graph.audioRoutes) }
     private val cues by lazy { CueChannel(this, graph.scope) }
@@ -408,7 +410,7 @@ class VoiceService : LifecycleService() {
         val speech = userSpeech.load()
         val talk = speech + falseWakes.load()
         val minLevel = templates.minPhraseDbfs()
-        detector = if ((wake.isNotEmpty() || stops.isNotEmpty()) && embedder != null) AcousticWakeDetector(embedder, wake, stops, talk, minLevel) else null
+        detector = if ((wake.isNotEmpty() || stops.isNotEmpty()) && embedder != null) AcousticWakeDetector(embedder, wake, stops, talk, minLevel, falseStops.load()) else null
         val armed = detector?.wakeArmed == true
         val usable = detector?.wakeUsable ?: 0
         VoiceBus.update {
@@ -503,7 +505,7 @@ class VoiceService : LifecycleService() {
                         val working = mode == Mode.BUSY || graph.agent.busy.value
                         hits.push(pcm, n)
                         d.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = working || stopTests > 0)?.let { hit ->
-                            val echo = hit.stop && agentSaidStop()
+                            val echo = hit.stop && (agentSaidStop() || agentVoiceMatches(d, hit))
                             hits.record(hit, now, idle = !working, echo = echo)
                             if (hit.stop && !echo) onStopPhrase(now, working)
                             if (hit.wake) onWakeWord(hit.score, now, deferred = working && d.stopArmed)
@@ -520,7 +522,7 @@ class VoiceService : LifecycleService() {
                         }
                         hits.push(pcm, n)
                         val hit = detector?.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = true)
-                        val echo = hit?.stop == true && agentSaidStop()
+                        val echo = hit?.stop == true && (agentSaidStop() || detector?.let { agentVoiceMatches(it, hit) } == true)
                         if (hit?.stop == true) hits.record(hit, now, echo = echo)
                         if (hit?.stop == true && !echo) onStopPhrase(now, working = true)
                     }
@@ -942,6 +944,15 @@ class VoiceService : LifecycleService() {
         return speaker.spokeRecently(words).also { if (it) Logger.i("Stop phrase ignored: the agent just said it") }
     }
 
+    private fun agentVoiceMatches(detector: AcousticWakeDetector, hit: Detection): Boolean {
+        val played = speaker.recentPlayback() ?: return false
+        val embedder = embedder ?: return false
+        val score = runCatching { detector.stopScore(embedder.embeddings(played)) }.onFailure { Logger.w("Agent voice check failed", it) }.getOrNull() ?: return false
+        val limit = detector.stopThreshold(graph.settings.current.wakeThreshold) + AGENT_VOICE_MARGIN
+        Logger.i("Stop phrase check: mic ${"%.3f".format(hit.score)}, agent voice ${"%.3f".format(score)}, limit ${"%.3f".format(limit)}")
+        return (score < limit).also { if (it) Logger.i("Stop phrase ignored: the agent's own voice matches it") }
+    }
+
     private fun isStopText(text: String): Boolean {
         val s = graph.settings.current
         return StopText.matches(text, VoiceBus.status.value.stopPhrases.map { it.label }, listOf(s.agentName, s.wakePhrase))
@@ -1153,6 +1164,7 @@ class VoiceService : LifecycleService() {
             templates.clear()
             userSpeech.clear()
             falseWakes.clear()
+            falseStops.clear()
             reloadDetectorNow()
         }
     }
@@ -1165,16 +1177,17 @@ class VoiceService : LifecycleService() {
         val dir = WakeHitRecorder.dir(this) ?: return
         val hit = (if (key == null) WakeHitRecorder.lastWake(dir) else WakeHitRecorder.find(dir, key)) ?: return
         val marked = WakeHitRecorder.mark(hit, falseWake) ?: return
+        val store = if (marked.kind == "wake") falseWakes else falseStops
         if (falseWake) {
             val frames = withContext(Dispatchers.Default) {
                 val e = detectorLock.withLock { embedder ?: SpeechEmbedder(assets).also { embedder = it } }
                 e.embeddings(WakeHitRecorder.samples(marked.file))
             }
-            falseWakes.add(marked.key, frames)
+            store.add(marked.key, frames)
         } else {
-            falseWakes.remove(marked.key)
+            store.remove(marked.key)
         }
-        Logger.i("Wake ${marked.key} marked ${if (falseWake) "false" else "true"}")
+        Logger.i("${marked.kind} ${marked.key} marked ${if (falseWake) "false" else "true"}")
         reloadDetectorNow()
         VoiceBus.update { it.copy(wakeMarks = it.wakeMarks + 1) }
     }
@@ -1388,6 +1401,7 @@ class VoiceService : LifecycleService() {
         private const val QUICK_ANSWER_SILENCE_MILLIS = 250L
         private const val CALL_POLL_MILLIS = 1_000L
         private const val STOP_GRACE_MILLIS = 600L
+        private const val AGENT_VOICE_MARGIN = 0.04f
         private const val PAUSE_GRACE_MILLIS = 1_000L
         private val OVERLAY_SOURCES = setOf(TriggerSource.WAKE_WORD, TriggerSource.HEADSET, TriggerSource.NOTIFICATION)
         private const val SHORT_REPLY_CHARS = 20

@@ -81,6 +81,10 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         }
     }
 
+    private val tap = PlaybackTap()
+
+    fun recentPlayback(): FloatArray? = tap.recent(ECHO_BEFORE_SAMPLES, ECHO_AFTER_SAMPLES)
+
     fun spokePhrase(words: Set<String>): Boolean {
         if (words.isEmpty()) return false
         val since = System.currentTimeMillis() - ECHO_MILLIS
@@ -178,7 +182,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             streams.close()
         }
         var played = 0
-        val player = Player(output, rate)
+        val player = Player(output, rate, tap)
         val meter = launch(Dispatchers.Default) { meter(player) }
         try {
             while (!stop.isCompleted) {
@@ -212,7 +216,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         if (stop.isCompleted) emptyList() else chunks.drop(played)
     }
 
-    private class Player(private val output: Output, private val rate: Float) {
+    private class Player(private val output: Output, private val rate: Float, private val tap: PlaybackTap) {
         @Volatile private var track: AudioTrack? = null
         private val levels = ArrayDeque<Pair<Long, Float>>()
         private var boost: SpeechBoost? = null
@@ -268,6 +272,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                     runCatching { created.playbackParams = created.playbackParams.setSpeed(this.rate) }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { created.setStartThresholdInFrames(minBuffer / 2 / 2) }
                     created.play()
+                    tap.start(rate) { created.playbackHeadPosition.toLong() and 0xFFFFFFFFL }
                     track = created
                     sampleRate = rate
                     if (output.gain != 1f) boost = boost ?: SpeechBoost(output.gain)
@@ -275,6 +280,8 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                     synchronized(levels) { levels.clear() }
                 }
         }
+
+        fun tapped(bytes: ByteArray, size: Int) = tap.write(bytes, size)
 
         fun wrote(count: Int) {
             frames += count
@@ -293,6 +300,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         }
 
         fun release() {
+            tap.end()
             boost?.let {
                 Logger.i("Speech level: ${it.summary()}")
                 Logger.ux("speech_level", it.summary())
@@ -352,6 +360,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             if (written == 0L && size > 0) onFirstAudio()
             player.boost(bytes, size)
             player.measure(bytes, size)
+            player.tapped(bytes, size)
             var offset = 0
             while (offset < size && !stop.isCompleted) {
                 val count = track.write(bytes, offset, size - offset)
@@ -426,7 +435,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             }
             remember(text)
             VoiceBus.speech { it.copy(spokenTo = base, aheadTo = base + text.length) }
-            val player = Player(output, 1f)
+            val player = Player(output, 1f, tap)
             coroutineScope {
                 val meter = launch(Dispatchers.Default) { meter(player) }
                 try {
@@ -494,6 +503,8 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         private const val FIRST_AUDIO_MILLIS = 2_000L
         private const val RECONNECT_DELAY_MILLIS = 1_000L
         private const val ECHO_MILLIS = 1_500L
+        private const val ECHO_BEFORE_SAMPLES = AudioSpec.SAMPLE_RATE * 5 / 2
+        private const val ECHO_AFTER_SAMPLES = AudioSpec.SAMPLE_RATE * 3 / 10
         private const val DRAIN_MARGIN_MILLIS = 500L
         private const val POLL_MILLIS = 20L
     }

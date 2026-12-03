@@ -100,7 +100,7 @@ fun ActivationsScreen(onBack: () -> Unit) {
                                 leading = { SettingsIcon(icon(hit.kind, falseWake)) },
                                 trailing = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (hit.kind == "wake") {
+                                        if (hit.kind != "blocked") {
                                             FilterChip(
                                                 selected = falseWake,
                                                 onClick = {
@@ -134,6 +134,8 @@ private fun label(kind: String, falseWake: Boolean): Int = when {
     kind == "wake" && falseWake -> R.string.activations_false_wake
     kind == "wake" -> R.string.activations_wake
     kind == "blocked" -> R.string.activations_near
+    falseWake -> R.string.activations_false_stop
+    kind == "stopecho" -> R.string.activations_stop_echo
     else -> R.string.activations_stop
 }
 
@@ -141,5 +143,6 @@ private fun icon(kind: String, falseWake: Boolean) = when {
     kind == "wake" && falseWake -> Icons.Rounded.Flag
     kind == "wake" -> Icons.Rounded.TaskAlt
     kind == "blocked" -> Icons.Rounded.Block
+    falseWake -> Icons.Rounded.Flag
     else -> Icons.Rounded.Hearing
 }

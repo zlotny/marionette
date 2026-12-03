@@ -3,8 +3,8 @@ package dev.marionette.voice.wake
 import android.content.Context
 import java.io.File
 
-class FalseWakes(context: Context) {
-    private val dir = File(context.filesDir, "false-wakes")
+class FalseWakes(context: Context, folder: String = "false-wakes") {
+    private val dir = File(context.filesDir, folder)
 
     fun load(): List<List<FloatArray>> =
         files().flatMap { runCatching { AcousticWakeDetector.load(it) }.getOrDefault(emptyList()) }
