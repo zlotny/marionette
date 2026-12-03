@@ -24,6 +24,7 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
     private var pendingAt = 0L
     private val writer = Executors.newSingleThreadExecutor()
 
+    @Synchronized
     fun push(pcm: ShortArray, n: Int) {
         for (i in 0 until n) {
             ring[end] = pcm[i]
@@ -37,11 +38,13 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
         }
     }
 
+    @Synchronized
     fun recent(samples: Int): FloatArray {
         val n = minOf(samples, filled)
         return FloatArray(n) { ring[(end - n + it + ring.size) % ring.size] / 32768f }
     }
 
+    @Synchronized
     fun record(hit: Detection, now: Long, idle: Boolean = true, echo: Boolean = false) {
         when {
             hit.stop -> save(if (echo) "stopecho" else "stop", hit, now)
@@ -58,6 +61,7 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
         }
     }
 
+    @Synchronized
     private fun save(kind: String, hit: Detection, at: Long) {
         val dir = dir ?: return
         val pcm = ShortArray(filled) { ring[(end - filled + it + ring.size) % ring.size] }

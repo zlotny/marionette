@@ -161,16 +161,17 @@ class UiActTool : Tool {
         }
         val (service, error) = screenGuard(ctx)
         if (service == null) return error!!
+        var before = signature(service, ctx)
         steps.forEachIndexed { index, step ->
-            val before = signature(service, ctx)
             val waitFor = (step.string("wait_for") ?: if (index == steps.lastIndex) args.string("wait_for") else null)?.let(InstalledApps::fold)
             val scrolls = if (waitFor != null && step.string("action")!!.startsWith("scroll")) MAX_SCROLLS else 1
             var failure: JsonObject? = null
             for (attempt in 1..scrolls) {
                 failure = perform(service, step, ctx)
                 if (failure != null) break
-                settle(service, ctx, before, if (scrolls > 1) null else waitFor)
-                if (waitFor == null || waitFor in InstalledApps.fold(signature(service, ctx))) break
+                val now = settle(service, ctx, before, if (scrolls > 1) null else waitFor)
+                before = now
+                if (waitFor == null || waitFor in InstalledApps.fold(now)) break
                 if (attempt == scrolls) failure = ToolResults.error("wait_failed", "\"${step.string("wait_for") ?: args.string("wait_for")}\" did not show.")
             }
             if (failure != null) {
@@ -231,23 +232,25 @@ class UiActTool : Tool {
     private fun signature(service: MarionetteAccessibilityService, ctx: ToolContext): String =
         service.snapshot(400, ctx.blockedPackages(), remember = false).joinToString("|") { "${it.role}${it.text}${it.checked}" }
 
-    private suspend fun settle(service: MarionetteAccessibilityService, ctx: ToolContext, before: String, waitFor: String?) {
+    private suspend fun settle(service: MarionetteAccessibilityService, ctx: ToolContext, before: String, waitFor: String?): String {
         delay(MIN_SETTLE_MILLIS)
+        var last = ""
         withTimeoutOrNull(if (waitFor != null) WAIT_FOR_MILLIS else MAX_SETTLE_MILLIS) {
-            var last = ""
             var changed = false
             while (true) {
                 val now = signature(service, ctx)
+                val previous = last
+                last = now
                 if (waitFor != null) {
                     if (waitFor in InstalledApps.fold(now)) return@withTimeoutOrNull
                 } else {
                     if (now != before) changed = true
-                    if (changed && now == last) return@withTimeoutOrNull
+                    if (changed && now == previous) return@withTimeoutOrNull
                 }
-                last = now
                 delay(POLL_MILLIS)
             }
         }
+        return last.ifEmpty { signature(service, ctx) }
     }
 
     private fun findByText(service: MarionetteAccessibilityService, ctx: ToolContext, text: String): ScreenNode? {

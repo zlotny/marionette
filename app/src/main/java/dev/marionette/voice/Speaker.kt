@@ -21,6 +21,7 @@ import kotlinx.coroutines.channels.ChannelResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -375,7 +376,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
 
     private suspend fun speakSystem(text: String, language: String, voiceName: String, rate: Float, output: Output, stop: CompletableDeferred<Unit>, retry: Boolean = true, base: Int = 0) {
         warmUp()
-        if (!ready.await()) {
+        if (withTimeoutOrNull(ENGINE_READY_MILLIS) { ready.await() } != true) {
             Logger.w("Speech engine unavailable")
             reconnect()
             if (retry) {
@@ -399,7 +400,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         audio.requestAudioFocus(output.focus)
         systemText = text
         val accepted = try {
-            if (own) speakToDevice(engine, text, id, done, output, stop, base)
+            if (own) speakToDevice(engine, text, id, output, stop, base)
             else {
                 rangeBase = base
                 VoiceBus.speech { it.copy(spokenTo = base, aheadTo = base + text.length) }
@@ -422,33 +423,64 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         }
     }
 
-    private suspend fun speakToDevice(engine: TextToSpeech, text: String, id: String, done: CompletableDeferred<Unit>, output: Output, stop: CompletableDeferred<Unit>, base: Int): Boolean {
-        val file = File(context.cacheDir, "speech-$id.wav")
-        try {
-            if (engine.synthesizeToFile(text, null, file, id) != TextToSpeech.SUCCESS) return false
-            withTimeoutOrNull(speechLimit(text, 1f)) { done.await() } ?: return false
-            val (sampleRate, pcm) = Wav.read(file) ?: return false
-            val stream = SpeechStream().apply {
-                rate.complete(sampleRate)
-                data.trySend(pcm)
-                data.close()
+    private suspend fun speakToDevice(engine: TextToSpeech, text: String, id: String, output: Output, stop: CompletableDeferred<Unit>, base: Int): Boolean {
+        val chunks = CloudSpeech.chunks(text).ifEmpty { listOf(text) }
+        val offsets = chunkOffsets(text, chunks)
+        val stream = SpeechStream()
+        remember(text)
+        val player = Player(output, 1f, tap)
+        return coroutineScope {
+            val producer = async(Dispatchers.IO) { synthesizeChunks(engine, chunks, offsets, id, stream, stop, base) }
+            val meter = launch(Dispatchers.Default) { meter(player) }
+            try {
+                val played = play(stream, player, stop)
+                withContext(Dispatchers.IO) { player.finish(stop) }
+                played && producer.await()
+            } finally {
+                meter.cancel()
+                producer.cancel()
+                player.release()
             }
-            remember(text)
-            VoiceBus.speech { it.copy(spokenTo = base, aheadTo = base + text.length) }
-            val player = Player(output, 1f, tap)
-            coroutineScope {
-                val meter = launch(Dispatchers.Default) { meter(player) }
+        }
+    }
+
+    private suspend fun synthesizeChunks(
+        engine: TextToSpeech,
+        chunks: List<String>,
+        offsets: IntArray,
+        id: String,
+        stream: SpeechStream,
+        stop: CompletableDeferred<Unit>,
+        base: Int,
+    ): Boolean {
+        try {
+            chunks.forEachIndexed { index, chunk ->
+                if (stop.isCompleted) return true
+                val chunkId = "$id-$index"
+                val file = File(context.cacheDir, "speech-$chunkId.wav")
+                val finished = CompletableDeferred<Unit>()
+                waiting[chunkId] = finished
                 try {
-                    play(stream, player, stop)
-                    withContext(Dispatchers.IO) { player.finish(stop) }
+                    val pcm = if (engine.synthesizeToFile(chunk, null, file, chunkId) == TextToSpeech.SUCCESS) {
+                        withTimeoutOrNull(speechLimit(chunk, 1f)) { finished.await() }?.let { Wav.read(file) }
+                    } else {
+                        null
+                    }
+                    if (pcm == null) {
+                        if (index == 0) stream.rate.completeExceptionally(IllegalStateException("Speech synthesis failed"))
+                        return index > 0
+                    }
+                    stream.rate.complete(pcm.first)
+                    VoiceBus.speech { it.copy(spokenTo = base + offsets[index], aheadTo = base + offsets[index] + chunk.length) }
+                    stream.data.trySend(pcm.second)
                 } finally {
-                    meter.cancel()
-                    player.release()
+                    waiting.remove(chunkId)
+                    file.delete()
                 }
             }
             return true
         } finally {
-            file.delete()
+            stream.data.close()
         }
     }
 
@@ -502,6 +534,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         private val CALL_MODES = setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_CALL_SCREENING)
         private const val FIRST_AUDIO_MILLIS = 2_000L
         private const val RECONNECT_DELAY_MILLIS = 1_000L
+        private const val ENGINE_READY_MILLIS = 5_000L
         private const val ECHO_MILLIS = 1_500L
         private const val ECHO_BEFORE_SAMPLES = AudioSpec.SAMPLE_RATE * 5 / 2
         private const val ECHO_AFTER_SAMPLES = AudioSpec.SAMPLE_RATE * 3 / 10

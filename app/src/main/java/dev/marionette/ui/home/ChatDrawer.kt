@@ -1,5 +1,8 @@
 package dev.marionette.ui.home
 
+import androidx.compose.ui.platform.LocalContext
+import android.text.format.DateUtils
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +77,7 @@ class ChatActions(
     val onArchive: (String, Boolean) -> Unit,
     val onDelete: (String) -> Unit,
     val onDeleteArchived: () -> Unit,
+    val onActivity: () -> Unit = {},
 )
 
 @Composable
@@ -95,6 +99,12 @@ fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions) {
             icon = { Icon(Icons.Rounded.AddComment, null) },
             selected = false,
             onClick = actions.onNew,
+        )
+        NavigationDrawerItem(
+            label = { Text(stringResource(R.string.activity_title)) },
+            icon = { Icon(Icons.Rounded.History, null) },
+            selected = false,
+            onClick = actions.onActivity,
         )
         AnimatedVisibility(archivedCount > 0 || archived) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +264,27 @@ private fun ChatItem(chat: Chat, selected: Boolean, onOpen: () -> Unit, onRename
                 CustomAccessibilityAction(deleteLabel) { onDelete(); true },
             )
         },
-        label = { Text(chat.title.ifBlank { stringResource(R.string.chats_new) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        label = {
+            Column(Modifier.padding(vertical = 6.dp)) {
+                Text(
+                    chat.title.ifBlank { stringResource(R.string.chats_new) },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val context = LocalContext.current
+                val time = DateUtils.formatDateTime(context, chat.updated, if (DateUtils.isToday(chat.updated)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+                val preview = chat.turns.lastOrNull { it.reply.isNotBlank() }?.reply?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+                Text(
+                    listOf(time, preview).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
         selected = selected,
         onClick = onOpen,
         badge = {

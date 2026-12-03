@@ -68,21 +68,6 @@ class NominatimClient(
             }
         }
 
-    suspend fun reverse(point: LatLng, language: String = Locale.getDefault().toLanguageTag()): String? = withContext(Dispatchers.IO) {
-        val url = "$baseUrl/reverse".toHttpUrl().newBuilder()
-            .addQueryParameter("lat", point.lat.toString())
-            .addQueryParameter("lon", point.lng.toString())
-            .addQueryParameter("format", "jsonv2")
-            .addQueryParameter("zoom", "17")
-            .build()
-        throttled {
-            client.newCall(Request.Builder().url(url).header("Accept-Language", language).build()).await().use { response ->
-                if (!response.isSuccessful) return@use null
-                (AppJson.parseToJsonElement(response.body.string()).obj())?.string("display_name")
-            }
-        }
-    }
-
     private suspend fun <T> throttled(block: suspend () -> T): T = gate.withLock {
         val wait = lastRequestAt + MIN_INTERVAL_MILLIS - System.currentTimeMillis()
         if (wait > 0) delay(wait)

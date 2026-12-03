@@ -1,11 +1,18 @@
 package dev.marionette.voice
 
+import dev.marionette.ui.MarionetteWidget
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
+import dev.marionette.agent.Note
+import dev.marionette.agent.ToolStep
+import kotlinx.coroutines.flow.collectLatest
 import dev.marionette.core.Lab
 import dev.marionette.voice.speaker.SpeakerGate
 import dev.marionette.voice.speaker.SpeakerProfile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -226,6 +233,15 @@ class VoiceService : LifecycleService() {
             graph.settings.settings.map { it.ttsEngine == TtsEngine.PHONON }.distinctUntilChanged()
                 .collect { if (it) Phonon.preload() else Phonon.release() }
         }
+        lifecycleScope.launch(guard) {
+            graph.agent.busy.collectLatest { busy ->
+                if (busy) trackProgress() else clearProgress()
+                if (!busy) MarionetteWidget.update(this@VoiceService)
+            }
+        }
+        lifecycleScope.launch(guard) {
+            graph.settings.settings.map { it.listeningPaused }.distinctUntilChanged().collect { MarionetteWidget.update(this@VoiceService) }
+        }
         runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback) }
         lifecycleScope.launch(guard) {
             combine(graph.audioRoutes.devices, graph.audioRoutes.connected) { _, _ -> }.collect { if (mode == Mode.WAKE) useMic(graph.audioRoutes.route().wakeInput) }
@@ -307,10 +323,12 @@ class VoiceService : LifecycleService() {
 
     private fun startInForeground(): Boolean = try {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        getSystemService(NotificationManager::class.java).cancel(STOPPED_NOTIFICATION_ID)
         true
     } catch (e: Exception) {
         Logger.e("Cannot start microphone foreground service", e)
         VoiceBus.update { it.copy(lastError = e.message) }
+        notifyStopped(this)
         false
     }
 
@@ -318,12 +336,19 @@ class VoiceService : LifecycleService() {
         if (captureJob?.isActive == true) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             VoiceBus.update { it.copy(lastError = getString(R.string.error_mic_permission)) }
+            notifyStopped(this)
             stopSelf()
             return
         }
         captureJob = lifecycleScope.launch(micDispatcher + guard) {
-            pace.attach()
-            reloadDetectorNow()
+            runCatching { pace.attach() }.onFailure { Logger.w("Performance hint unavailable", it) }
+            try {
+                reloadDetectorNow()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Logger.e("Wake detector load failed", e)
+            }
             VoiceBus.update { it.copy(lastError = null) }
             while (isActive) {
                 if (inCall()) {
@@ -345,7 +370,7 @@ class VoiceService : LifecycleService() {
                     capture()
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     Logger.e("Microphone capture failed", e)
                     false
                 }
@@ -506,9 +531,7 @@ class VoiceService : LifecycleService() {
                         hits.push(pcm, n)
                         d.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = working || stopTests > 0)?.let { detected ->
                             val hit = if (detected.wake && !voiced()) detected.copy(wake = false, blocked = true) else detected
-                            val echo = hit.stop && (agentSaidStop() || agentVoiceMatches(d, hit))
-                            hits.record(hit, now, idle = !working, echo = echo)
-                            if (hit.stop && !echo) onStopPhrase(now, working)
+                            if (hit.stop) onStopHit(d, hit, now, working) else hits.record(hit, now, idle = !working)
                             if (hit.wake) onWakeWord(hit.score, now, deferred = working && d.stopArmed)
                         }
                     }
@@ -522,13 +545,14 @@ class VoiceService : LifecycleService() {
                             }
                         }
                         hits.push(pcm, n)
-                        val hit = detector?.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = true)
-                        val echo = hit?.stop == true && (agentSaidStop() || detector?.let { agentVoiceMatches(it, hit) } == true)
-                        if (hit?.stop == true) hits.record(hit, now, echo = echo)
-                        if (hit?.stop == true && !echo) onStopPhrase(now, working = true)
+                        detector?.let { d ->
+                            d.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = true, listenForWake = false)
+                                ?.takeIf { it.stop }?.let { onStopHit(d, it, now, working = true) }
+                        }
                     }
                     Mode.ENROLL -> feedEnrollment(pcm, n, chunk)
                 }
+                pace.preferEfficiency(mode == Mode.WAKE && !graph.agent.busy.value)
                 pace.report(System.nanoTime() - workStart, n)
             }
         } finally {
@@ -602,7 +626,8 @@ class VoiceService : LifecycleService() {
             return
         }
         sink.elapsedMillis += chunkMillis
-        val silenceLimit = graph.settings.current.silenceMillis.toLong()
+        val silenceSetting = graph.settings.current.silenceMillis.toLong()
+        val silenceLimit = if (sink.session.resumable) maxOf(silenceSetting - EARLY_END_MILLIS, minOf(silenceSetting, SPECULATE_MILLIS)) else silenceSetting
         if (probability >= SILENCE_PROBABILITY && sink.silenceMillis >= SPECULATE_MILLIS) sink.session.dropSpeculation()
         if (probability >= SPEECH_PROBABILITY) {
             if (warmOnSpeech) {
@@ -953,6 +978,18 @@ class VoiceService : LifecycleService() {
         return speaker.spokeRecently(words).also { if (it) Logger.i("Stop phrase ignored: the agent just said it") }
     }
 
+    private fun onStopHit(detector: AcousticWakeDetector, hit: Detection, now: Long, working: Boolean) {
+        if (agentSaidStop()) {
+            hits.record(hit, now, idle = !working, echo = true)
+            return
+        }
+        lifecycleScope.launch(Dispatchers.Default + guard) {
+            val echo = agentVoiceMatches(detector, hit)
+            hits.record(hit, now, idle = !working, echo = echo)
+            if (!echo) withContext(Dispatchers.Main) { onStopPhrase(now, working) }
+        }
+    }
+
     private fun agentVoiceMatches(detector: AcousticWakeDetector, hit: Detection): Boolean {
         val played = speaker.recentPlayback() ?: return false
         val embedder = embedder ?: return false
@@ -1249,39 +1286,51 @@ class VoiceService : LifecycleService() {
         val audio = enrollBuffer.copyOf(enrollSamples)
         enrollCounter = null
         lifecycleScope.launch(guard) {
-            if (save && audio.isNotEmpty() && enrollSpeech) {
-                val frames = withContext(Dispatchers.Default) {
-                    val e = detectorLock.withLock { embedder ?: SpeechEmbedder(assets).also { embedder = it } }
-                    e.embeddings(FloatArray(audio.size) { audio[it].toFloat() })
-                }
+            try {
+                saveEnrollment(save, audio)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e("Enrollment save failed", e)
+                VoiceBus.update { it.copy(enrollRejected = true) }
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { runCatching { reloadDetectorNow() }.onFailure { Logger.e("Wake detector load failed", it) } }
+                mode = Mode.WAKE
+                VoiceBus.update { it.copy(phase = VoicePhase.WAITING) }
+            }
+        }
+    }
+
+    private suspend fun saveEnrollment(save: Boolean, audio: ShortArray) {
+        if (save && audio.isNotEmpty() && enrollSpeech) {
+            val frames = withContext(Dispatchers.Default) {
+                val e = detectorLock.withLock { embedder ?: SpeechEmbedder(assets).also { embedder = it } }
+                e.embeddings(FloatArray(audio.size) { audio[it].toFloat() })
+            }
+            withContext(Dispatchers.IO) {
+                userSpeech.add(frames)
+                saveSample(audio, "speech")
+            }
+            Logger.i("Speech recording: ${frames.size} frames")
+        } else if (save && audio.isNotEmpty()) {
+            val built = withContext(Dispatchers.Default) {
+                val e = detectorLock.withLock { embedder ?: SpeechEmbedder(assets).also { embedder = it } }
+                AcousticWakeDetector.buildTemplates(e, audio)
+            }
+            if (built.isNotEmpty()) {
+                val stop = enrollStop
                 withContext(Dispatchers.IO) {
-                    userSpeech.add(frames)
-                    saveSample(audio, "speech")
-                }
-                Logger.i("Speech recording: ${frames.size} frames")
-            } else if (save && audio.isNotEmpty()) {
-                val built = withContext(Dispatchers.Default) {
-                    val e = detectorLock.withLock { embedder ?: SpeechEmbedder(assets).also { embedder = it } }
-                    AcousticWakeDetector.buildTemplates(e, audio)
-                }
-                if (built.isNotEmpty()) {
-                    val stop = enrollStop
-                    withContext(Dispatchers.IO) {
-                        if (stop != null) {
-                            stopPhrases.save(stop.first, stop.second, built, enrollAppend)
-                        } else {
-                            if (!enrollAppend) templates.clearSamples()
-                            templates.save(if (enrollAppend) WakeTemplates.merge(templates.load(), built) else built)
-                            saveSample(audio, "enroll")
-                        }
+                    if (stop != null) {
+                        stopPhrases.save(stop.first, stop.second, built, enrollAppend)
+                    } else {
+                        if (!enrollAppend) templates.clearSamples()
+                        templates.save(if (enrollAppend) WakeTemplates.merge(templates.load(), built) else built)
+                        saveSample(audio, "enroll")
                     }
                 }
-                if (built.isEmpty()) VoiceBus.update { it.copy(enrollRejected = true) }
-                Logger.i("Enrollment built ${built.size} templates")
             }
-            withContext(Dispatchers.IO) { reloadDetectorNow() }
-            mode = Mode.WAKE
-            VoiceBus.update { it.copy(phase = VoicePhase.WAITING) }
+            if (built.isEmpty()) VoiceBus.update { it.copy(enrollRejected = true) }
+            Logger.i("Enrollment built ${built.size} templates")
         }
     }
 
@@ -1349,10 +1398,71 @@ class VoiceService : LifecycleService() {
         return builder.build()
     }
 
+    private suspend fun trackProgress() {
+        var shown: String? = null
+        try {
+            while (true) {
+                val turn = graph.conversation.turns.value.lastOrNull()
+                val step = turn?.steps?.lastOrNull()?.let { if (it is ToolStep) it.summary.ifBlank { it.tool } else (it as? Note)?.text }
+                val text = step ?: turn?.input
+                val appVisible = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                if (AssistantSession.isShown || appVisible || text.isNullOrBlank()) {
+                    if (shown != null) clearProgress()
+                    shown = null
+                } else if (text != shown) {
+                    shown = text
+                    postProgress(text)
+                }
+                delay(PROGRESS_POLL_MILLIS)
+            }
+        } finally {
+            clearProgress()
+        }
+    }
+
+    private fun postProgress(text: String) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val notification = NotificationCompat.Builder(this, MarionetteApp.CHANNEL_TIPS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.progress_title, graph.settings.current.agentName))
+            .setContentText(text)
+            .setProgress(0, 0, true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setContentIntent(open)
+            .addAction(0, getString(R.string.action_cancel), serviceIntent(6, ACTION_CANCEL))
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(PROGRESS_NOTIFICATION_ID, notification) }
+    }
+
+    private fun clearProgress() {
+        runCatching { getSystemService(NotificationManager::class.java).cancel(PROGRESS_NOTIFICATION_ID) }
+    }
+
     private fun serviceIntent(code: Int, action: String): PendingIntent =
         PendingIntent.getForegroundService(this, code, intent(this, action), PendingIntent.FLAG_IMMUTABLE)
 
     companion object {
+        fun notifyStopped(context: Context) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            val open = PendingIntent.getActivity(
+                context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = NotificationCompat.Builder(context, MarionetteApp.CHANNEL_ALERTS)
+                .setSmallIcon(R.drawable.ic_notification_paused)
+                .setContentTitle(context.getString(R.string.listening_stopped_title))
+                .setContentText(context.getString(R.string.listening_stopped_text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_ERROR)
+                .build()
+            context.getSystemService(NotificationManager::class.java).notify(STOPPED_NOTIFICATION_ID, notification)
+        }
+
         private const val PAUSE_POLL_MILLIS = 60_000L
         private const val QUIET_CHECK_MILLIS = 30_000L
         const val ACTION_START = "dev.marionette.voice.START"
@@ -1393,11 +1503,15 @@ class VoiceService : LifecycleService() {
         private const val RESUME_GRACE_MILLIS = 700L
         private const val VOICE_GONE_GRACE_MILLIS = 1_000L
         private const val GATE_SPEECH_PROBABILITY = 0.5f
+        private const val STOPPED_NOTIFICATION_ID = 17
+        private const val PROGRESS_NOTIFICATION_ID = 18
+        private const val PROGRESS_POLL_MILLIS = 500L
         private const val VOICED_SAMPLES = AudioSpec.SAMPLE_RATE * 3 / 2
         private const val MIN_VOICED_WINDOWS = 4
         private const val MIC_RETRY_MIN_MILLIS = 500L
         private const val MIC_RETRY_MAX_MILLIS = 30_000L
         private const val MIN_GRACE_MILLIS = 350L
+        private const val EARLY_END_MILLIS = 250L
         private const val GRACE_POLL_MILLIS = 25L
         private const val RESEND_WINDOW_MILLIS = 5 * 60_000L
         private val RESEND_BACKOFF_MILLIS = longArrayOf(1_000L, 15_000L, 30_000L, 60_000L)
@@ -1471,8 +1585,16 @@ class VoiceService : LifecycleService() {
 
         private fun start(context: Context, intent: Intent) {
             if (!running && intent.action in IDLE_ONLY_ACTIONS) return
+            if (!running && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                Logger.w("Voice service not started for ${intent.action}: no microphone permission")
+                if (MarionetteApp.graph.settings.current.onboarded) notifyStopped(context)
+                return
+            }
             runCatching { if (running) context.startService(intent) else ContextCompat.startForegroundService(context, intent) }
-                .onFailure { Logger.w("Cannot start voice service for ${intent.action}", it) }
+                .onFailure {
+                    Logger.w("Cannot start voice service for ${intent.action}", it)
+                    if (intent.action != ACTION_STOP) notifyStopped(context)
+                }
         }
     }
 }

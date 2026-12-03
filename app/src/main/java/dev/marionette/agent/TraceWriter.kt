@@ -19,7 +19,6 @@ class TraceWriter(context: Context) {
         directory.listFiles()?.sortedByDescending { it.name }?.drop(MAX_TRACES)?.forEach { it.delete() }
     }
 
-    fun latest(): File? = directory.listFiles()?.maxByOrNull { it.name }
 
     companion object {
         private const val MAX_TRACES = 50

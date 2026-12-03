@@ -46,7 +46,6 @@ import dev.marionette.ui.components.PuppetMark
 import dev.marionette.ui.components.SettingsGroup
 import dev.marionette.ui.components.SettingsRow
 import dev.marionette.ui.components.SettingsScaffold
-import java.net.URI
 
 @Composable
 fun BackendScreen(onBack: () -> Unit, viewModel: BackendViewModel = viewModel()) {
@@ -152,7 +151,7 @@ fun BackendScreen(onBack: () -> Unit, viewModel: BackendViewModel = viewModel())
                 }
             }
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { TestSection(form, viewModel.actions()) }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { TestSection(form, viewModel.actions(), primary = false) }
             }
         }
     }
@@ -169,14 +168,7 @@ private fun BackendSummaryCard(settings: AppSettings, onChange: () -> Unit) {
                     Icon(Icons.Rounded.Cloud, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Spacer(Modifier.size(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(settings.provider.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text(
-                        listOfNotNull(settings.model, hostOf(settings.baseUrl).takeIf { settings.provider.baseUrlEditable }).joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                }
+                Text(settings.provider.title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
             }
             Button(onClick = onChange, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
@@ -187,4 +179,3 @@ private fun BackendSummaryCard(settings: AppSettings, onChange: () -> Unit) {
     }
 }
 
-private fun hostOf(url: String): String = runCatching { URI(url).authority }.getOrNull() ?: url

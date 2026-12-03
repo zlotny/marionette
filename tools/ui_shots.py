@@ -10,7 +10,7 @@ import time
 PKG = "dev.marionette.debug"
 OUT = sys.argv[1] if len(sys.argv) > 1 else "build/ui"
 ONLY = sys.argv[2].split(",") if len(sys.argv) > 2 else None
-ROOT = ["Model and connection", "Instructions", "Context", "Wake phrase", "Stop phrases", "Recognition", "Speech", "Audio devices",
+ROOT = ["Model and connection", "Instructions", "Context", "Wake phrase", "Stop phrases", "How it hears you", "Your agent's voice", "Audio devices",
         "Conversation", "Tools", "Permissions", "Screen control", "Keys and accounts", "Activity", "About Marionette"]
 NESTED = {"Wake phrase": ["Sensitivity", "Activations", "Voice test"], "Conversation": ["While working"], "Audio devices": ["Car", "Phone"], "Tools": ["Search settings"]}
 ANIMATED = {"home": 1, "chats": 1, "about_marionette": 2}

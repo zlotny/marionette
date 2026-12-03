@@ -79,7 +79,7 @@ class AcousticWakeDetector(
 
     val wakeUsable: Int get() = wakeTracks.count { it.limit >= WakeSensitivity.MIN_THRESHOLD }
 
-    fun accept(samples: FloatArray, threshold: Float, listenForStop: Boolean = false): Detection? {
+    fun accept(samples: FloatArray, threshold: Float, listenForStop: Boolean = false, listenForWake: Boolean = true): Detection? {
         var best: Float? = null
         var wake = false
         var stop = false
@@ -92,7 +92,7 @@ class AcousticWakeDetector(
             pendingCount += take
             offset += take
             while (pendingCount >= HOP_SAMPLES) {
-                processHop(threshold, listenForStop)?.let { hop ->
+                processHop(threshold, listenForStop, listenForWake)?.let { hop ->
                     best = minOf(best ?: hop.score, hop.score)
                     wake = wake || hop.wake
                     stop = stop || hop.stop
@@ -106,7 +106,7 @@ class AcousticWakeDetector(
         return best?.let { Detection(it, wake && !stop, stop, votes, blocked && !wake && !stop) }
     }
 
-    private fun processHop(threshold: Float, listenForStop: Boolean): Detection? {
+    private fun processHop(threshold: Float, listenForStop: Boolean, listenForWake: Boolean): Detection? {
         pending.copyInto(melInput, MEL_CONTEXT_SAMPLES, 0, HOP_SAMPLES)
         val mel = embedder.mel(melInput)
         melInput.copyInto(melInput, 0, HOP_SAMPLES, HOP_SAMPLES + MEL_CONTEXT_SAMPLES)
@@ -129,14 +129,16 @@ class AcousticWakeDetector(
             return null
         }
         val stopping = listenForStop && stopTracks.isNotEmpty()
-        if (wakeTracks.isEmpty() && !stopping) return null
+        val waking = listenForWake && wakeTracks.isNotEmpty()
+        if (!listenForWake) wakeTracks.forEach { it.reset() }
+        if (!waking && !stopping) return null
         val frame = embedder.embedWindow(melFrames)
-        val wakeScores = wakeTracks.map { it.push(frame) }
+        val wakeScores = if (waking) wakeTracks.map { it.push(frame) } else emptyList()
         val stopScores = if (stopping) stopTracks.map { it.push(frame) } else emptyList()
         val wakeScore = wakeScores.minOrNull() ?: Float.POSITIVE_INFINITY
         val stopScore = stopScores.minOrNull() ?: Float.POSITIVE_INFINITY
         val stopVotes = votes(stopTracks, stopScores, stopThreshold(threshold))
-        val wakeVotes = votes(wakeTracks, wakeScores, threshold)
+        val wakeVotes = if (waking) votes(wakeTracks, wakeScores, threshold) else 0
         val stopHit = stopVotes > 0
         val wakeHit = wakeVotes >= minOf(VOTES, wakeTracks.size) && levels.max() >= minPhraseDbfs && loud.count { it } >= MIN_LOUD_HOPS
         val stop = stopVotes > 0 && stopHit && framesSinceStop * SpeechEmbedder.STEP_SECONDS > REFRACTORY_SECONDS

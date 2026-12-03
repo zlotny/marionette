@@ -3,7 +3,12 @@ package dev.marionette
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import dev.marionette.core.Logger
+import dev.marionette.tools.ScheduledActions
+import dev.marionette.ui.ShortcutActivity
 import dev.marionette.voice.stt.Parakeet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import dev.marionette.voice.phonon.Phonon
 
 class MarionetteApp : Application() {
@@ -12,6 +17,8 @@ class MarionetteApp : Application() {
         graph = AppGraph(this)
         Parakeet.init(this)
         Phonon.init(this)
+        graph.scope.launch(Dispatchers.Default) { ShortcutActivity.publish(this@MarionetteApp) }
+        graph.scope.launch(Dispatchers.IO) { runCatching { ScheduledActions.rearm(this@MarionetteApp) }.onFailure { Logger.w("Scheduled actions not re-armed", it) } }
         getSystemService(NotificationManager::class.java).createNotificationChannels(
             listOf(
                 NotificationChannel(CHANNEL_LISTENER, getString(R.string.channel_listener), NotificationManager.IMPORTANCE_LOW).apply {

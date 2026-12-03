@@ -1,5 +1,6 @@
 package dev.marionette.core
 
+import dev.marionette.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -18,7 +19,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object Http {
-    const val USER_AGENT = "Marionette/0.1 (Android voice assistant; https://github.com/zlotny/marionette)"
+    const val USER_AGENT = "Marionette/${BuildConfig.VERSION_NAME} (Android voice assistant; https://github.com/zlotny/marionette)"
 
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

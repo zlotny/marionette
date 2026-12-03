@@ -74,7 +74,7 @@ fun ContextScreen(onBack: () -> Unit) {
 
     SettingsScaffold(title = stringResource(R.string.settings_context), onBack = onBack) {
         item { SettingsNote(stringResource(R.string.context_intro, agentName())) }
-        item { SettingsGroup(null) { item { i, n -> SendContextRow(i, n) } } }
+        item { SettingsGroup(null) { item { i, n -> SendContextRow(i, n, explained = true) } } }
         item {
             SettingsGroup(null) {
                 ContextField.entries.forEach { field ->

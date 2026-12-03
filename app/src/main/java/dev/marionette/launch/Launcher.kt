@@ -73,11 +73,13 @@ class Launcher(private val context: Context, private val isKeyguardShowing: () -
         launch.result.complete(start(launch.intent, launch.label, activity))
     }
 
-    fun onKeyguardDismissCancelled() {
+    fun onUnlockAsked() {
         pending?.result?.complete(LaunchStatus.WAITING_FOR_UNLOCK)
     }
 
-    val hasPending: Boolean get() = pending != null
+    fun onKeyguardDismissCancelled() {
+        pending?.result?.complete(LaunchStatus.WAITING_FOR_UNLOCK)
+    }
 
     private fun start(intent: Intent?, label: String, from: Context = context): LaunchStatus = runCatching {
         if (intent != null) AssistantSession.hideShown()

@@ -15,6 +15,7 @@ class MarionetteNotificationListener : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
+        runCatching { requestRebind(component(this)) }.onFailure { Logger.w("Notification listener rebind failed", it) }
     }
 
     override fun onDestroy() {

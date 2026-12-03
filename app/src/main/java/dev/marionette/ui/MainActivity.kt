@@ -1,6 +1,8 @@
 package dev.marionette.ui
 
+import kotlinx.coroutines.launch
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,6 +19,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -30,6 +35,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.marionette.MarionetteApp
 import dev.marionette.ui.activity.ActivityScreen
+import dev.marionette.ui.activity.ScheduledScreen
 import dev.marionette.ui.home.HomeScreen
 import dev.marionette.ui.onboarding.OnboardingScreen
 import dev.marionette.ui.settings.SettingsNavigation
@@ -48,6 +54,9 @@ object OnboardingRoute
 @Serializable
 object ActivityRoute
 
+@Serializable
+object ScheduledRoute
+
 class MainActivity : ComponentActivity() {
     private val graph get() = MarionetteApp.graph
 
@@ -59,6 +68,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         val startOnboarding = !graph.settings.current.onboarded
+        readOpen(intent)
         enableEdgeToEdge()
         setContent {
             MarionetteTheme {
@@ -67,8 +77,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readOpen(intent)
+    }
+
+    private fun readOpen(intent: Intent?) {
+        intent?.getStringExtra(AppRequests.EXTRA_OPEN)?.let { name -> OpenTarget.entries.firstOrNull { it.name == name } }?.let(AppRequests::request)
+    }
+
     override fun onResume() {
         super.onResume()
+        graph.scope.launch { graph.updates.checkIfDue() }
         startVoiceIfReady()
     }
 
@@ -94,6 +114,20 @@ class MainActivity : ComponentActivity() {
         val scheme = MaterialTheme.motionScheme
         val reduced = LocalMotion.current.reduced
         val dir = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+        val open by AppRequests.open.collectAsStateWithLifecycle()
+        LaunchedEffect(open, startOnboarding) {
+            val target = open?.first ?: return@LaunchedEffect
+            if (startOnboarding && !graph.settings.current.onboarded) return@LaunchedEffect
+            when (target) {
+                OpenTarget.ACTIVITY -> nav.navigate(ActivityRoute) { launchSingleTop = true }
+                OpenTarget.SCHEDULED -> nav.navigate(ScheduledRoute) { launchSingleTop = true }
+                OpenTarget.KEYBOARD -> {
+                    nav.popBackStack(HomeRoute, inclusive = false)
+                    return@LaunchedEffect
+                }
+            }
+            AppRequests.consume()
+        }
         NavHost(
             navController = nav,
             startDestination = if (startOnboarding) OnboardingRoute else HomeRoute,
@@ -131,7 +165,8 @@ class MainActivity : ComponentActivity() {
                     onOpenWake = { nav.navigate(SettingsNavigation.Wake) },
                 )
             }
-            composable<ActivityRoute> { ActivityScreen(onBack = nav::navigateUp) }
+            composable<ActivityRoute> { ActivityScreen(onBack = nav::navigateUp, onOpenScheduled = { nav.navigate(ScheduledRoute) }) }
+            composable<ScheduledRoute> { ScheduledScreen(onBack = nav::navigateUp) }
             settingsGraph(nav)
         }
     }

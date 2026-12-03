@@ -83,11 +83,11 @@ fun ReplyText(reply: String, speaking: Boolean, color: Color, modifier: Modifier
     }
     Text(
         reply,
-        style = MaterialTheme.typography.bodyLarge,
+        style = MaterialTheme.typography.titleMedium,
         color = color,
         onTextLayout = { layout = it },
         modifier = modifier
-            .heightIn(max = 240.dp)
+            .heightIn(max = 140.dp)
             .then(if (motion.reduced) Modifier else Modifier.revealMask({ layout }, { chars.value }, { hidden.value }, { -scroll.value.toFloat() }))
             .verticalScroll(scroll),
     )

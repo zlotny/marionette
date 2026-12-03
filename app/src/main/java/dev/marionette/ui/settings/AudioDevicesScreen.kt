@@ -219,7 +219,13 @@ private fun VolumeRow(index: Int, count: Int, percent: Int, onChange: (Int) -> U
         index, count,
         headline = stringResource(R.string.audio_device_volume),
         supporting = stringResource(R.string.audio_device_volume_body),
-        valueLabel = value.roundToInt().let { if (it == VolumeOverride.MIN) stringResource(R.string.volume_muted) else VolumeOverride.label(it) },
+        valueLabel = value.roundToInt().let {
+            when (it) {
+                VolumeOverride.MIN -> stringResource(R.string.volume_muted)
+                0 -> stringResource(R.string.volume_normal)
+                else -> VolumeOverride.label(it)
+            }
+        },
         value = value,
         valueRange = VolumeOverride.MIN.toFloat()..VolumeOverride.MAX.toFloat(),
         steps = (VolumeOverride.MAX - VolumeOverride.MIN) / VolumeOverride.STEP - 1,

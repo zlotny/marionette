@@ -1,5 +1,6 @@
 package dev.marionette
 
+import dev.marionette.core.UpdateCheck
 import android.content.Context
 import dev.marionette.agent.ActionLog
 import dev.marionette.agent.Agent
@@ -33,8 +34,9 @@ class AppGraph(context: Context) {
     val audioRoutes = AudioRoutes(app, scope, File(app.filesDir, "audio-devices.json")).also { it.start() }
     val device = DeviceSnapshotProvider(app, { AudioRoute.ANDROID_AUTO_ID in audioRoutes.connected.value }, audioRoutes::describe) { playback.isHeld(it) }
     val launcher = Launcher(app) { device.isKeyguardShowing }
-    val conversation = Conversation(File(app.filesDir, "chats"), scope)
+    val conversation = Conversation(File(app.filesDir, "chats"), scope) { idle -> !settings.current.conversationExpired(idle) }
     val playback = PlaybackHold(app)
+    val updates = UpdateCheck(app)
     val confirmations = ConfirmationBroker()
     val actionLog = ActionLog(app)
     val traces = TraceWriter(app)

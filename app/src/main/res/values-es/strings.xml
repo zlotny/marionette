@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="channel_listener">Escucha por voz</string>
+    <string name="listening_stopped_title">Marionette ha dejado de escuchar</string>
+    <string name="listening_stopped_text">Toca para volver a escuchar.</string>
+    <string name="relock_failed_title">Tu teléfono sigue desbloqueado</string>
+    <string name="relock_failed_text">Marionette no pudo volver a bloquearlo después de usar la pantalla.</string>
     <string name="channel_alerts">Avisos</string>
 
     <string name="confirm_generic">%1$s. ¿Lo hago?</string>
@@ -16,13 +20,13 @@
     <string name="error_backend_auth">Tu agente ha rechazado la clave. Revísala en Ajustes, Modelo y conexión.</string>
     <string name="error_backend_rate_limit">Tu agente está saturado. Inténtalo de nuevo en un momento.</string>
     <string name="error_backend">Tu agente no ha podido responder. Inténtalo de nuevo o abre la app para ver los detalles.</string>
-    <string name="error_network">No puedo conectar con el backend de tu agente. Revisa la conexión.</string>
+    <string name="error_network">No puedo conectar con tu agente. Revisa la conexión a internet.</string>
     <string name="error_generic">Algo ha fallado. Inténtalo de nuevo.</string>
     <string name="error_mic_permission">Hace falta permiso para el micrófono.</string>
     <string name="error_mic_unavailable">El micrófono no está disponible.</string>
-    <string name="voice_error_spoken">Lo siento, algo ha fallado.</string>
+    <string name="voice_error_spoken">Lo siento, ha fallado. Inténtalo otra vez.</string>
     <string name="error_backend_rate_limit_wait">Tu agente está saturado. Inténtalo de nuevo en %1$d segundos.</string>
-    <string name="voice_error_check_chat">Algo ha fallado. Mira el chat en la app.</string>
+    <string name="voice_error_check_chat">Ha fallado. Dilo otra vez o abre la app para ver por qué.</string>
     <string name="home_error_detail">Detalles: %1$s</string>
 
     <string name="notification_listening">Escuchando…</string>
@@ -84,7 +88,6 @@
     <string name="status_voice_off">Voz apagada</string>
     <string name="home_greeting">Hola</string>
     <string name="home_subtitle">¿Qué hago por ti?</string>
-    <string name="suggestion_fuel">Busca una gasolinera en mi ruta</string>
     <string name="suggestion_timer">Pon un temporizador de 10 minutos</string>
     <string name="suggestion_alarm">Despiértame a las 7:30</string>
     <string name="home_thinking">Pensando…</string>
@@ -145,7 +148,6 @@
     <string name="accessibility_description">Tu agente lee la pantalla, toca, escribe y desplaza solo durante una petición tuya. Nunca actúa por su cuenta y no funciona en apps de bancos, carteras ni autenticadores.</string>
 
     <string name="access_allow">Permitir</string>
-    <string name="access_open">Abrir</string>
     <string name="access_granted">Concedido</string>
     <string name="access_requires">Primero permite %1$s.</string>
     <string name="access_group_essential">Imprescindible</string>
@@ -177,7 +179,7 @@
     <string name="access_nearby">Dispositivos cercanos</string>
     <string name="access_nearby_body">Reconocer tus auriculares y el audio del coche.</string>
     <string name="access_local_network">Red local</string>
-    <string name="access_local_network_body">Llegar al backend de tu agente en esta red.</string>
+    <string name="access_local_network_body">Llegar al servidor de tu agente en esta red.</string>
     <string name="access_notification_access">Acceso a notificaciones</string>
     <string name="access_notification_access_body">Leer y responder mensajes, y controlar la música y la navegación.</string>
     <string name="access_dnd">No molestar</string>
@@ -221,10 +223,10 @@
     <string name="wake_test_prompt">Di tu frase de activación para probarla</string>
     <string name="wake_test_off">La detección de la frase está desactivada</string>
     <string name="wake_templates">%1$d grabaciones guardadas</string>
-    <string name="overlay_false_wake">Falsa</string>
+    <string name="overlay_false_wake">No te llamé</string>
     <string name="overlay_send_now">Enviar</string>
     <string name="overlay_false_wake_confirm">¿Seguro que fue una activación falsa?</string>
-    <string name="wake_training_title">Entrenar la frase de activación</string>
+    <string name="wake_training_title">Frase de activación</string>
     <string name="wake_training_intro">%1$s empieza sencillo y mejora cuanto más lo entrenas. Cada paso hace la frase de activación más tuya.</string>
     <string name="wake_training_phrase">Frase de activación grabada a varias distancias</string>
     <string name="wake_training_speech">Tu voz normal grabada</string>
@@ -232,7 +234,7 @@
         <item quantity="one">%d activación falsa aprendida</item>
         <item quantity="other">%d activaciones falsas aprendidas</item>
     </plurals>
-    <string name="wake_training_false_none">Aún no ha aprendido activaciones falsas</string>
+    <string name="wake_training_false_none">Marca una activación falsa para que aprenda</string>
     <string name="wake_training_next_phrase">Siguiente: graba tu frase de activación.</string>
     <string name="wake_training_next_speech">Siguiente: lee un texto corto con tu voz normal, para que hablar no lo active.</string>
     <string name="wake_training_next_more">Siguiente: añade más tomas de la frase. Hay pocas activas.</string>
@@ -283,7 +285,7 @@
     <string name="settings_group_phone">Teléfono</string>
     <string name="settings_wake">Frase de activación</string>
     <string name="settings_context">Contexto</string>
-    <string name="settings_context_summary">%1$d señales en cada petición</string>
+    <string name="settings_context_summary">%1$d cosas que tu agente sabe del teléfono</string>
     <string name="settings_tools">Herramientas</string>
     <string name="settings_tools_summary">%1$d de %2$d activadas</string>
     <string name="settings_screen_control">Control de pantalla</string>
@@ -324,12 +326,12 @@
     <string name="wake_privacy">Tus grabaciones se quedan en este móvil. La detección funciona en el dispositivo.</string>
 
     <string name="voice_default">Predeterminada</string>
-    <string name="voice_group_recognition">Reconocimiento</string>
+    <string name="voice_group_recognition">Cómo te escucha</string>
     <string name="voice_engine">Reconocimiento de voz</string>
-    <string name="voice_engine_device">En el dispositivo</string>
+    <string name="voice_engine_device">Del teléfono</string>
     <string name="voice_engine_cloud">En la nube</string>
     <string name="voice_engine_device_body">Privado, gratis y funciona sin conexión. La calidad depende del teléfono.</string>
-    <string name="voice_engine_parakeet">Parakeet en el dispositivo</string>
+    <string name="voice_engine_parakeet">Natural en el teléfono (Parakeet, 670 MB)</string>
     <string name="voice_engine_parakeet_body">Gratis, sin conexión y rápido, con calidad cercana a la nube. Descarga un modelo de 670 MB.</string>
     <string name="voice_parakeet_model">Modelo Parakeet</string>
     <string name="voice_parakeet_title">Parakeet TDT 0.6B v3</string>
@@ -341,7 +343,7 @@
     <string name="model_cancel">Cancelar</string>
     <string name="model_delete">Eliminar</string>
     <string name="voice_parakeet_note">Parakeet detecta el idioma hablado entre 25 idiomas europeos, con español e inglés. Hasta que el modelo está listo, la app usa el reconocedor de Android en el dispositivo. El modelo ocupa unos 700 MB de memoria.</string>
-    <string name="voice_speech_phonon">Phonon en el dispositivo</string>
+    <string name="voice_speech_phonon">Natural en el teléfono (Phonon, 100 MB)</string>
     <string name="voice_speech_phonon_body">Voz natural generada en el teléfono, sin conexión. Inglés, español, francés, alemán y portugués. Descarga un modelo de 100 MB.</string>
     <string name="voice_phonon_voice">Voz para %1$s</string>
     <string name="voice_preview_play">Escuchar muestra</string>
@@ -356,7 +358,7 @@
     <string name="voice_languages">Idiomas</string>
     <string name="voice_language_main">%1$s (principal)</string>
     <string name="voice_languages_note">Elige todos los idiomas que hablas. Las respuestas llegan en el idioma que usas. El primero es el idioma principal para las frases de la app y los nombres de lugares.</string>
-    <string name="voice_group_speech">Habla</string>
+    <string name="voice_group_speech">Voz de tu agente</string>
     <string name="voice_voice">Voz</string>
     <string name="voice_rate">Velocidad</string>
     <string name="voice_group_conversation">Conversación</string>
@@ -389,7 +391,7 @@
     <string name="tools_intro">Las herramientas son las acciones que %1$s puede hacer en este móvil. Desactiva las que no quieras que use tu agente.</string>
     <string name="tools_ask_first">Preguntarme antes</string>
     <string name="tools_ask_first_body">Confirma con la voz o con un toque antes de actuar.</string>
-    <string name="tools_needs">Necesita %1$s</string>
+    <string name="tools_needs">Falta acceso: %1$s</string>
     <string name="tools_places_key">Clave de Google Places (opcional)</string>
     <string name="tools_places_key_body">Mejores resultados. Sin clave, el móvil usa OpenStreetMap, que es gratis.</string>
     <string name="category_navigation">Navegación</string>
@@ -458,18 +460,16 @@
     <string name="about_source">Código fuente</string>
     <string name="about_privacy">Privacidad</string>
     <string name="about_privacy_title">Qué sale de tu móvil</string>
-    <string name="about_privacy_body">Tus peticiones y el contexto que permitas van solo al backend que elijas para tu agente. La frase de activación, las grabaciones y el historial de actividad se quedan en este móvil. Marionette no tiene servidores propios ni analíticas.</string>
+    <string name="about_privacy_body">Tus peticiones y el contexto que permitas van solo al servicio que elijas para tu agente. La frase de activación, las grabaciones y el historial de actividad se quedan en este móvil. Marionette no tiene servidores propios ni analíticas. La búsqueda de actualizaciones solo pregunta a GitHub por la última versión.</string>
 
     <string name="assist_prompt">¿En qué te ayudo?</string>
-
-    <string name="suggestion_supermarket">Llévame al supermercado más cercano</string>
     <string name="settings_agent_name">Nombre</string>
     <string name="onboarding_name_title">Ponle nombre a tu agente</string>
     <string name="onboarding_name_body">Tu agente responde a este nombre y lo usa para presentarse. Puedes cambiarlo luego en ajustes.</string>
     <string name="agent_name_label">Nombre del agente</string>
     <string name="tools_places_settings">Ajustes de búsqueda</string>
     <string name="places_title">Búsqueda de sitios</string>
-    <string name="places_intro">Tu agente puede buscar sitios de dos formas. Con esta herramienta, la búsqueda la hace el móvil. Si el backend de tu agente ya tiene sus propias herramientas de búsqueda, tu agente puede buscar en remoto y puedes desactivar esta.</string>
+    <string name="places_intro">Tu agente puede buscar sitios de dos formas. Con esta herramienta, la búsqueda la hace el móvil. Si tu agente ya tiene sus propias herramientas de búsqueda, tu agente puede buscar en remoto y puedes desactivar esta.</string>
     <string name="places_enabled">Buscar desde el móvil</string>
     <string name="places_enabled_body">Tu agente pide al móvil que busque sitios cerca de ti o en tu ruta.</string>
     <string name="places_group_provider">Proveedor de búsqueda</string>
@@ -655,7 +655,7 @@
     <string name="agent_setup_title">Configura tu agente</string>
     <string name="agent_setup_body">Marionette no le dice a tu agente cómo comportarse. Para que funcione bien por voz, añade algo así a las instrucciones de tu agente:</string>
     <string name="agent_snippet">Cuando te hablo a través de la app Marionette en mi móvil Android, tus respuestas se leen en voz alta, así que contesta en una o dos frases cortas, sin listas, markdown, enlaces ni emojis. Estas peticiones incluyen herramientas del móvil: úsalas para actuar en el móvil en vez de describir qué hacer. Si una herramienta dice que hay que desbloquear el móvil, pídeme que lo desbloquee. Cuando haya un bloque de contexto del móvil, úsalo en vez de preguntarme.</string>
-    <string name="settings_group_accounts">Cuentas</string>
+    <string name="settings_group_app">App</string>
     <string name="settings_credentials">Claves y cuentas</string>
     <string name="credentials_intro">Cada servicio tiene una sola clave. Todas las funciones que usan ese servicio la comparten.</string>
     <string name="credentials_not_set">Sin configurar</string>
@@ -744,9 +744,9 @@
     <string name="thinking_check_again">Comprobar de nuevo</string>
     <string name="thinking_failed">No se aplicó el nivel de razonamiento.</string>
     <string name="voice_speech_engine">Motor de voz</string>
-    <string name="voice_speech_system">Voz del teléfono</string>
+    <string name="voice_speech_system">Del teléfono</string>
     <string name="voice_speech_system_body">Gratis, privada y funciona sin conexión. Usa el motor de texto a voz de tu teléfono.</string>
-    <string name="voice_speech_cloud">Voz en la nube</string>
+    <string name="voice_speech_cloud">En la nube</string>
     <string name="voice_speech_cloud_body">Las voces más naturales, de muchos proveedores. Necesita una clave y conexión a internet.</string>
     <string name="voice_speech_cloud_note">Las respuestas se envían a %1$s para leerlas en voz alta. Si la voz en la nube falla, la voz del teléfono lee el resto.</string>
     <string name="voice_speech_cloud_needs_key">Añade una clave de %1$s para usar voces en la nube. Mientras tanto, habla la voz del teléfono.</string>
@@ -869,4 +869,51 @@
     <string name="context_network_body">Nombre de la wifi o datos móviles, acceso a internet y velocidad medida.</string>
     <string name="context_activity">Actividad del móvil</string>
     <string name="context_activity_body">Qué suena, temporizadores, la próxima alarma y cita, la navegación activa y quién envió mensajes sin leer.</string>
+    <string name="scheduled_title">Acciones programadas</string>
+    <string name="scheduled_empty">No hay nada programado. Pide a tu agente que haga algo más tarde, por ejemplo "recuérdame llamar a Ana a las seis".</string>
+    <string name="scheduled_cancel">Cancelar esta acción</string>
+    <plurals name="scheduled_count">
+        <item quantity="one">%d pendiente</item>
+        <item quantity="many">%d pendientes</item>
+        <item quantity="other">%d pendientes</item>
+    </plurals>
+    <string name="day_today">Hoy</string>
+    <string name="day_yesterday">Ayer</string>
+    <string name="confirm_say_yes_no">Di sí o no</string>
+    <string name="overlay_keyboard">Escribir</string>
+    <plurals name="overlay_actions">
+        <item quantity="one">%d acción</item>
+        <item quantity="many">%d acciones</item>
+        <item quantity="other">%d acciones</item>
+    </plurals>
+    <string name="unit_s_decimal">%1$.1f s</string>
+    <string name="volume_normal">Normal</string>
+    <string name="suggestion_calendar">¿Qué tengo hoy?</string>
+    <string name="suggestion_music">Pon música tranquila</string>
+    <string name="suggestion_message">Dile a Ana que voy de camino</string>
+    <string name="suggestion_place">Busca una farmacia cerca</string>
+    <string name="onboarding_no_key_title">¿Aún no tienes clave?</string>
+    <string name="onboarding_no_key_body">%1$s necesita una cuenta en un proveedor de IA. Toca Conseguir una clave arriba, crea la clave, cópiala y pégala aquí. Tarda unos dos minutos. También puedes configurarlo más tarde en Ajustes.</string>
+    <string name="onboarding_later">Configurar más tarde</string>
+    <string name="onboarding_done_try">Pruébalo ahora: toca el botón y pregunta "¿Qué hora es?". La próxima vez, solo di tu frase de activación.</string>
+    <string name="onboarding_try_now">Probar ahora</string>
+    <string name="onboarding_done_worked">Funciona. Ya está todo listo.</string>
+    <string name="about_update_available">Está disponible la versión %1$s</string>
+    <string name="about_update_download">Toca para descargarla de GitHub.</string>
+    <string name="about_update_check">Buscar actualizaciones</string>
+    <string name="about_update_check_body">Una vez al día, pregunta a GitHub por la última versión. No se envía nada sobre ti.</string>
+    <string name="about_privacy_policy">Política de privacidad</string>
+    <string name="about_licenses">Licencias</string>
+    <string name="about_licenses_body">Software y modelos de código abierto de la app.</string>
+    <string name="action_close">Cerrar</string>
+    <string name="shortcut_talk">Hablar</string>
+    <string name="shortcut_new_chat">Chat nuevo</string>
+    <string name="shortcut_pause">Pausar o reanudar la escucha</string>
+    <string name="progress_title">%1$s está trabajando</string>
+    <string name="share_target">Preguntar a Marionette</string>
+    <string name="share_received">Di qué hacer con ello</string>
+    <string name="widget_description">Habla con tu agente y mira su última respuesta.</string>
+    <string name="widget_listening">Escuchando tu frase de activación</string>
+    <string name="widget_paused">Escucha en pausa</string>
+    <string name="widget_hint">Toca el micro para hablar</string>
 </resources>

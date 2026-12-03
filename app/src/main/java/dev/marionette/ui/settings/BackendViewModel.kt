@@ -226,8 +226,9 @@ class BackendViewModel : ViewModel() {
         _form.update { it.copy(testing = true, probe = null) }
         viewModelScope.launch {
             val result = BackendProbe.run(BackendFactory.create(form.config))
-            _form.update { it.copy(testing = false, probe = result) }
-            if (result is ProbeResult.Passed) save()
+            val unchanged = _form.value.config == form.config
+            _form.update { it.copy(testing = false, probe = result.takeIf { unchanged }) }
+            if (result is ProbeResult.Passed && unchanged) save()
         }
     }
 

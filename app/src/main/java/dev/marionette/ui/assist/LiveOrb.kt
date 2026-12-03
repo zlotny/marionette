@@ -102,7 +102,7 @@ fun LiveOrb(mode: OrbMode, modifier: Modifier = Modifier, size: Dp = 56.dp) {
             val stroke = 2.dp.toPx()
             rotate(clock.angle.floatValue * 2.5f) {
                 drawArc(
-                    Brush.sweepGradient(listOf(Color.Transparent, Brand.Violet, Brand.Magenta)),
+                    Brush.sweepGradient(listOf(Color.Transparent, Brand.Amber, Brand.Rose)),
                     startAngle = 0f,
                     sweepAngle = 300f,
                     useCenter = false,
@@ -138,7 +138,7 @@ private fun rememberOrbClock(running: Boolean, minFrameNanos: Long, spin: State<
 }
 
 @Composable
-private fun rememberSpeechEnergy(enabled: Boolean): State<Float> {
+internal fun rememberSpeechEnergy(enabled: Boolean): State<Float> {
     val energy = remember { Animatable(0f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(enabled, lifecycle) {

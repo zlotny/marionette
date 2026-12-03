@@ -15,10 +15,16 @@ object SecretStore {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
 
     private val opened = ConcurrentHashMap<String, String>()
+    private val unreadable = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var cachedKey: SecretKey? = null
 
-    fun seal(plain: String, previous: String?): String =
-        if (plain.isNotEmpty() && !previous.isNullOrEmpty() && decrypt(previous) == plain) previous else encrypt(plain)
+    fun seal(plain: String, previous: String?): String = when {
+        plain.isEmpty() && unreadable(previous) -> previous!!
+        plain.isNotEmpty() && !previous.isNullOrEmpty() && decrypt(previous) == plain -> previous
+        else -> encrypt(plain)
+    }
+
+    fun unreadable(sealed: String?): Boolean = !sealed.isNullOrEmpty() && sealed in unreadable
 
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
@@ -35,7 +41,10 @@ object SecretStore {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
             String(cipher.doFinal(bytes, 12, bytes.size - 12))
-        }.onSuccess { opened[sealed] = it }.getOrDefault("")
+        }.onSuccess {
+            opened[sealed] = it
+            unreadable.remove(sealed)
+        }.onFailure { unreadable.add(sealed) }.getOrDefault("")
     }
 
     private fun key(): SecretKey = cachedKey ?: loadKey().also { cachedKey = it }

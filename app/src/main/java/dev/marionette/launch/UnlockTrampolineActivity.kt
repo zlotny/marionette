@@ -45,6 +45,7 @@ class UnlockTrampolineActivity : Activity() {
                 }
             },
         )
+        if (keyguard.isDeviceLocked) launcher.onUnlockAsked()
     }
 
     private companion object {

@@ -156,7 +156,8 @@ class OpenAiChatBackend(
 
     private fun JsonArrayBuilder.addToolImages(messages: List<ChatMessage>, last: Int) {
         val results = messages.subList(0, last + 1).takeLastWhile { it is ChatMessage.ToolResult }.filterIsInstance<ChatMessage.ToolResult>()
-        val images = results.filter { it.imageJpeg != null }
+        val keep = messages.filterIsInstance<ChatMessage.ToolResult>().filter { it.imageJpeg != null }.takeLast(MAX_IMAGES).map { it.callId }.toSet()
+        val images = results.filter { it.imageJpeg != null && it.callId in keep }
         if (images.isEmpty()) return
         addJsonObject {
             put("role", "user")
@@ -181,10 +182,12 @@ class OpenAiChatBackend(
         private val text = StringBuilder()
         private val calls = sortedMapOf<Int, PartialCall>()
         private var usage: Usage? = null
+        private var stopReason: String? = null
 
         fun chunk(chunk: JsonObject, onText: (String) -> Unit) {
             readUsage(chunk)
             val choice = chunk["choices"].arr()?.firstOrNull().obj() ?: return
+            choice.string("finish_reason")?.let { stopReason = it }
             val delta = choice["delta"].obj() ?: return
             delta["content"].text()?.takeIf { it.isNotEmpty() }?.let {
                 text.append(it)
@@ -204,7 +207,9 @@ class OpenAiChatBackend(
 
         fun full(body: JsonObject, onText: (String) -> Unit) {
             readUsage(body)
-            val message = body["choices"].arr()?.firstOrNull().obj()?.get("message").obj() ?: return
+            val choice = body["choices"].arr()?.firstOrNull().obj() ?: return
+            choice.string("finish_reason")?.let { stopReason = it }
+            val message = choice["message"].obj() ?: return
             message.string("content")?.takeIf { it.isNotEmpty() }?.let {
                 text.append(it)
                 onText(it)
@@ -231,11 +236,13 @@ class OpenAiChatBackend(
                 ToolCall(c.id.ifEmpty { "call_$i" }, c.name, c.arguments.toString().ifBlank { "{}" })
             },
             usage,
+            stopReason = stopReason,
         )
     }
 
     companion object {
         const val MODEL_HEADER = "x-openclaw-model"
+        private const val MAX_IMAGES = 2
         private val JSON = "application/json".toMediaType()
     }
 }

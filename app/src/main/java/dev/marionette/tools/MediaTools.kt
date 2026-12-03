@@ -160,6 +160,7 @@ class MediaControlTool : Tool {
 
 class PlayMediaTool : Tool {
     private val searchFails = ConcurrentHashMap.newKeySet<String>()
+    private val uriFails = ConcurrentHashMap.newKeySet<String>()
 
     override val name = "play_media"
     override val category = ToolCategory.MEDIA
@@ -223,9 +224,10 @@ class PlayMediaTool : Tool {
         val uri = Uri.parse(url)
         val controller = session(ctx, pkg)
         val before = controller?.let { Snapshot(it) }
-        if (controller != null) {
+        if (controller != null && pkg !in uriFails) {
             controller.transportControls.playFromUri(uri, Bundle())
-            if (awaitStart(controller, before)) return playing(ctx, controller, shuffle)
+            if (awaitStart(controller, before, URI_WAIT_MILLIS)) return playing(ctx, controller, shuffle)
+            uriFails += pkg
             Logger.i("playFromUri did not start $url in ${pkg}: ${controller.playbackState}")
         }
         val view = Intent(Intent.ACTION_VIEW, uri).setPackage(pkg)
@@ -283,8 +285,8 @@ class PlayMediaTool : Tool {
             found
         }
 
-    private suspend fun awaitStart(controller: MediaController, before: Snapshot?): Boolean =
-        withTimeoutOrNull(START_WAIT_MILLIS) {
+    private suspend fun awaitStart(controller: MediaController, before: Snapshot?, waitMillis: Long = START_WAIT_MILLIS): Boolean =
+        withTimeoutOrNull(waitMillis) {
             while (!startedSince(controller, before)) delay(POLL_MILLIS)
             true
         } ?: false
@@ -329,6 +331,7 @@ class PlayMediaTool : Tool {
     companion object {
         private const val SESSION_WAIT_MILLIS = 5_000L
         private const val START_WAIT_MILLIS = 10_000L
+        private const val URI_WAIT_MILLIS = 4_000L
         private val LOADING_STATES = setOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING, PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM)
         private const val POLL_MILLIS = 250L
     }

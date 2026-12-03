@@ -14,7 +14,7 @@ data class ToolSpec(val name: String, val description: String, val parameters: J
 
 data class Usage(val inputTokens: Int, val outputTokens: Int)
 
-data class LlmReply(val text: String, val toolCalls: List<ToolCall>, val usage: Usage?, val native: List<JsonObject> = emptyList())
+data class LlmReply(val text: String, val toolCalls: List<ToolCall>, val usage: Usage?, val native: List<JsonObject> = emptyList(), val stopReason: String? = null)
 
 class LlmException(val status: Int?, message: String, val retryAfterSeconds: Long? = null) : Exception(message)
 

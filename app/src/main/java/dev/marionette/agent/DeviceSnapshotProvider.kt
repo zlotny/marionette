@@ -142,13 +142,15 @@ class DeviceSnapshotProvider(
             screenOn = isScreenOn,
             locked = isLocked,
             media = if (ContextField.ACTIVITY in fields) runCatching { PhoneActivity.media(context, mediaHeld) }.getOrNull() else null,
-            clock = clock?.await(),
+            clock = clock?.awaitWithin(),
             navigation = if (ContextField.ACTIVITY in fields) runCatching { PhoneActivity.navigation() }.getOrNull() else null,
-            messages = messages?.await(),
-            agenda = agenda?.await(),
-            missedCalls = missedCalls?.await(),
+            messages = messages?.awaitWithin(),
+            agenda = agenda?.awaitWithin(),
+            missedCalls = missedCalls?.awaitWithin(),
         )
     }
+
+    private suspend fun <T> kotlinx.coroutines.Deferred<T?>.awaitWithin(): T? = withTimeoutOrNull(ACTIVITY_READ_MILLIS) { await() }
 
     @Suppress("DEPRECATION")
     fun network(): String {
@@ -226,6 +228,7 @@ class DeviceSnapshotProvider(
         private const val SNAPSHOT_LOCATION_MILLIS = 800L
         private const val SNAPSHOT_MAX_AGE_MILLIS = 120_000L
         private const val SNAPSHOT_PLACE_MILLIS = 600L
+        private const val ACTIVITY_READ_MILLIS = 400L
         private val BLUETOOTH_TYPES = setOf(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
             AudioDeviceInfo.TYPE_BLUETOOTH_SCO,

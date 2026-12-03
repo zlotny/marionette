@@ -10,6 +10,7 @@ class MicPace(private val context: Context, private val chunkNanos: Long) {
     private var session: Any? = null
     private var busyNanos = 0L
     private var audioNanos = 0L
+    private var efficient = true
 
     fun attach() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -19,6 +20,12 @@ class MicPace(private val context: Context, private val chunkNanos: Long) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) it.setPreferPowerEfficiency(true)
             }
         }.onFailure { Logger.w("Performance hint unavailable", it) }.getOrNull()
+    }
+
+    fun preferEfficiency(efficient: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM || efficient == this.efficient) return
+        this.efficient = efficient
+        (session as? PerformanceHintManager.Session)?.let { runCatching { it.setPreferPowerEfficiency(efficient) } }
     }
 
     fun report(workNanos: Long, samples: Int) {

@@ -32,6 +32,9 @@ fun JsonElement?.arr(): JsonArray? = this as? JsonArray
 
 fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
 
+fun isJsonObject(text: String): Boolean =
+    text.isBlank() || runCatching { AppJson.parseToJsonElement(text) is JsonObject }.getOrDefault(false)
+
 fun parseObject(text: String): JsonObject =
     runCatching { AppJson.parseToJsonElement(text.ifBlank { "{}" }) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
 
@@ -49,4 +52,3 @@ fun Any?.toJsonElement(): JsonElement = when (this) {
     else -> JsonPrimitive(toString())
 }
 
-val JsonElement.primitiveText: String? get() = runCatching { jsonPrimitive.contentOrNull }.getOrNull()

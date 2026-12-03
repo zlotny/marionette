@@ -1,5 +1,25 @@
 package dev.marionette.ui.assist
 
+import dev.marionette.ui.OpenTarget
+import dev.marionette.ui.MainActivity
+import dev.marionette.ui.AppRequests
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.Animatable
+import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -50,8 +70,6 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -92,7 +110,6 @@ import dev.marionette.agent.Note
 import dev.marionette.agent.StepStatus
 import dev.marionette.agent.ToolStep
 import dev.marionette.agent.TurnStatus
-import dev.marionette.ui.components.ListeningGlow
 import dev.marionette.ui.components.LocalMotion
 import dev.marionette.ui.components.Motion
 import dev.marionette.ui.components.TranscriptText
@@ -104,22 +121,25 @@ import dev.marionette.voice.VoicePhase
 import dev.marionette.voice.VoiceService
 import dev.marionette.voice.idle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 private const val AUTO_HIDE_MILLIS = 5_000L
+private const val SCREEN_ON_IDLE_MILLIS = 120_000L
+private const val NEVER_ENGAGED_MILLIS = 8_000L
 private const val FOLLOW_UP_HIDE_MILLIS = 600L
 private const val FALSE_WAKE_WINDOW_MILLIS = 15_000L
 private const val EXIT_MAX_MILLIS = 700L
-private const val SCRIM_ALPHA = 0.32f
-private const val BLUR_STEPS = 5
+private const val SCRIM_ALPHA = 0.45f
+private val GLOW_MARGIN = 18.dp
+private val DRAG_DISMISS = 96.dp
+private const val DRAG_FLING_VELOCITY = 1_800f
 
 @OptIn(ExperimentalAnimationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> Unit, onScrim: (Float) -> Unit, followUp: Boolean = false) {
+fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> Unit, followUp: Boolean = false) {
     val graph = MarionetteApp.graph
     val motion = LocalMotion.current
     val voice by VoiceBus.status.collectAsStateWithLifecycle()
@@ -177,8 +197,15 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
         view.keepScreenOn = busy
         onDispose { view.keepScreenOn = false }
     }
+    LaunchedEffect(busy, turn?.steps?.size, turn?.reply?.length) {
+        if (busy) {
+            delay(SCREEN_ON_IDLE_MILLIS)
+            view.keepScreenOn = false
+        }
+    }
     LaunchedEffect(Unit) {
-        snapshotFlow { (scrim.value * BLUR_STEPS).roundToInt() }.distinctUntilChanged().collect { onScrim(it / BLUR_STEPS.toFloat()) }
+        delay(NEVER_ENGAGED_MILLIS)
+        if (!engaged) currentDismiss()
     }
     AssistHaptics(
         mode = mode,
@@ -187,18 +214,29 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
         confirming = confirmation != null,
     )
 
+    val drag = remember { Animatable(0f) }
+    val dragThreshold = with(LocalDensity.current) { DRAG_DISMISS.toPx() }
+    val openApp = { target: OpenTarget ->
+        if (target == OpenTarget.KEYBOARD && voice.phase == VoicePhase.LISTENING) onCancelTurn()
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(AppRequests.EXTRA_OPEN, target.name)
+        scope.launch { graph.launcher.launch(intent, target.name.lowercase()) }
+        Unit
+    }
+
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
-                .drawBehind { drawRect(Color.Black, alpha = SCRIM_ALPHA * scrim.value) }
+                .drawBehind {
+                    drawRect(
+                        Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = SCRIM_ALPHA)),
+                        alpha = scrim.value,
+                    )
+                }
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = !closing, onClick = dismiss)
                 .clearAndSetSemantics {},
-        )
-        ListeningGlow(
-            visible = mode == OrbMode.LISTENING && motion.ambient && !closing,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            height = 320.dp,
         )
         transition.AnimatedVisibility(
             visible = { it },
@@ -208,145 +246,188 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal + WindowInsetsSides.Top)),
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(12.dp),
-            ) {
-                Column(
-                    Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(20.dp)
-                        .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LiveOrb(
-                            mode,
-                            size = 56.dp,
-                            modifier = Modifier.animateEnterExit(
-                                enter = if (motion.reduced) EnterTransition.None else scaleIn(spring(dampingRatio = 0.45f, stiffness = 420f), initialScale = 0.3f) + fadeIn(tween(150)),
-                                exit = if (motion.reduced) ExitTransition.None else scaleOut(targetScale = 0.6f) + fadeOut(tween(120)),
-                            ),
-                        )
-                        Spacer(Modifier.size(16.dp))
-                        Column(
-                            Modifier.weight(1f).animateEnterExit(
-                                enter = if (motion.reduced) EnterTransition.None else fadeIn(tween(220, delayMillis = 90)) + slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 380f)) { it / 8 },
-                                exit = ExitTransition.None,
-                            ),
-                        ) {
-                            val transcript = transcriptOf(voice.phase, voice.partial, turn?.input)
-                            PhaseLabel(mode, idleHint = turn == null, big = transcript.isBlank(), motion = motion)
-                            if (transcript.isNotBlank()) {
-                                TranscriptText(
-                                    transcript,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    maxLines = 3,
-                                    animate = !motion.reduced,
-                                    shimmer = rememberShimmerSweep(mode == OrbMode.TRANSCRIBING),
-                                )
-                            }
-                        }
-                    }
-                    val steps = turn?.steps.orEmpty()
-                    val tools = steps.filterIsInstance<ToolStep>()
-                    val reply = turn?.reply.orEmpty()
-                    AnimatedVisibility(
-                        visible = tools.isNotEmpty() && (mode == OrbMode.THINKING || reply.isBlank()),
-                        enter = fadeIn() + expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                        exit = fadeOut() + shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                    ) { StepChips(tools) }
-                    val note = steps.filterIsInstance<Note>().lastOrNull()?.text?.takeIf { mode == OrbMode.THINKING }
-                    AnimatedContent(
-                        note,
-                        transitionSpec = {
-                            if (motion.reduced) {
-                                EnterTransition.None togetherWith ExitTransition.None
-                            } else {
-                                (fadeIn(tween(220, delayMillis = 80)) togetherWith fadeOut(tween(120))) using SizeTransform(clip = false)
-                            }
+            val steps = turn?.steps.orEmpty()
+            val tools = steps.filterIsInstance<ToolStep>()
+            val reply = turn?.reply.orEmpty()
+            val failed = turn?.status == TurnStatus.FAILED
+            val glowTint = when {
+                confirmation != null -> MaterialTheme.colorScheme.primary
+                failed -> MaterialTheme.colorScheme.error
+                else -> null
+            }
+            Box(
+                Modifier
+                    .widthIn(max = 584.dp)
+                    .fillMaxWidth()
+                    .offset { IntOffset(0, drag.value.roundToInt()) }
+                    .draggable(
+                        orientation = Orientation.Vertical,
+                        enabled = !closing,
+                        state = rememberDraggableState { delta -> scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) } },
+                        onDragStopped = { velocity ->
+                            if (drag.value > dragThreshold || velocity > DRAG_FLING_VELOCITY) dismiss() else drag.animateTo(0f, spring(dampingRatio = 0.8f))
                         },
-                        label = "note",
-                    ) { text ->
-                        if (text != null) Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    AnimatedVisibility(
-                        visible = reply.isNotBlank(),
-                        enter = fadeIn(tween(200)) + expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                        exit = fadeOut(tween(120)) + shrinkVertically(),
-                    ) {
-                        key(turn?.id) {
-                            ReplyText(
-                                reply,
-                                speaking = mode == OrbMode.SPEAKING,
-                                color = if (turn?.status == TurnStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                                modifier = if (turn?.status == TurnStatus.ANSWERED || turn?.status == TurnStatus.FAILED) {
-                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                                } else {
-                                    Modifier
-                                },
+                    ),
+            ) {
+                if (!closing) EdgeGlow(mode, glowTint, cornerRadius = 28.dp, margin = GLOW_MARGIN, modifier = Modifier.matchParentSize())
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth().padding(GLOW_MARGIN),
+                ) {
+                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            VoiceBars(
+                                mode,
+                                size = 48.dp,
+                                modifier = Modifier.padding(top = 8.dp).animateEnterExit(
+                                    enter = if (motion.reduced) EnterTransition.None else scaleIn(spring(dampingRatio = 0.45f, stiffness = 420f), initialScale = 0.3f) + fadeIn(tween(150)),
+                                    exit = if (motion.reduced) ExitTransition.None else scaleOut(targetScale = 0.6f) + fadeOut(tween(120)),
+                                ),
                             )
+                            Spacer(Modifier.size(14.dp))
+                            Column(
+                                Modifier.weight(1f).padding(top = 8.dp).animateEnterExit(
+                                    enter = if (motion.reduced) EnterTransition.None else fadeIn(tween(220, delayMillis = 90)) + slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 380f)) { it / 8 },
+                                    exit = ExitTransition.None,
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                val request = confirmation
+                                if (request != null) {
+                                    Text(stringResource(R.string.confirm_say_yes_no), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                    Text(request.prompt, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
+                                } else {
+                                    val transcript = transcriptOf(voice.phase, voice.partial, turn?.input)
+                                    val answered = reply.isNotBlank() && mode != OrbMode.LISTENING
+                                    if (!answered) PhaseLabel(mode, idleHint = turn == null, big = transcript.isBlank(), motion = motion)
+                                    if (transcript.isNotBlank()) {
+                                        TranscriptText(
+                                            transcript,
+                                            style = if (answered) {
+                                                MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            } else {
+                                                MaterialTheme.typography.titleLarge
+                                            },
+                                            maxLines = if (answered) 2 else 3,
+                                            animate = !motion.reduced,
+                                            shimmer = rememberShimmerSweep(mode == OrbMode.TRANSCRIBING),
+                                        )
+                                    }
+                                }
+                            }
+                            FilledTonalIconButton(
+                                onClick = cancel,
+                                enabled = !closing,
+                                shapes = IconButtonDefaults.shapes(),
+                                modifier = Modifier.size(48.dp),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                            ) { Icon(Icons.Rounded.Close, stringResource(R.string.home_cancel)) }
                         }
-                    }
-                    confirmation?.let { request ->
-                        Text(request.prompt, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                                    graph.confirmations.answer(request.id, false)
+                        Column(
+                            Modifier
+                                .padding(end = 8.dp)
+                                .verticalScroll(rememberScrollState())
+                                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AnimatedVisibility(
+                                visible = confirmation == null && tools.isNotEmpty() && (mode == OrbMode.THINKING || reply.isBlank()),
+                                enter = fadeIn() + expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                                exit = fadeOut() + shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                            ) { StepChips(tools) }
+                            val note = steps.filterIsInstance<Note>().lastOrNull()?.text?.takeIf { mode == OrbMode.THINKING && confirmation == null }
+                            AnimatedContent(
+                                note,
+                                transitionSpec = {
+                                    if (motion.reduced) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else {
+                                        (fadeIn(tween(220, delayMillis = 80)) togetherWith fadeOut(tween(120))) using SizeTransform(clip = false)
+                                    }
                                 },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.confirm_no)) }
-                            Button(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                    graph.confirmations.answer(request.id, true)
-                                },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                            ) { Text(stringResource(R.string.confirm_yes)) }
+                                label = "note",
+                            ) { text ->
+                                if (text != null) Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            AnimatedVisibility(
+                                visible = reply.isNotBlank() && confirmation == null,
+                                enter = fadeIn(tween(200)) + expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                                exit = fadeOut(tween(120)) + shrinkVertically(),
+                            ) {
+                                key(turn?.id) {
+                                    ReplyText(
+                                        reply,
+                                        speaking = mode == OrbMode.SPEAKING,
+                                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                        modifier = if ((turn?.status == TurnStatus.ANSWERED || failed) && mode != OrbMode.SPEAKING) {
+                                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                }
+                            }
+                            confirmation?.let { request ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                                            graph.confirmations.answer(request.id, false)
+                                        },
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+                                    ) { Text(stringResource(R.string.confirm_no), style = MaterialTheme.typography.titleMedium) }
+                                    Button(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                            graph.confirmations.answer(request.id, true)
+                                        },
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.weight(1f).heightIn(min = 64.dp),
+                                    ) { Text(stringResource(R.string.confirm_yes), style = MaterialTheme.typography.titleMedium) }
+                                }
+                            }
+                            if (askFalse) {
+                                Text(stringResource(R.string.overlay_false_wake_confirm), style = MaterialTheme.typography.bodyLarge)
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedButton(onClick = { askFalse = false }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.confirm_no)) }
+                                    Spacer(Modifier.weight(0.6f))
+                                    Button(
+                                        onClick = {
+                                            VoiceService.markWake(context)
+                                            cancel()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text(stringResource(R.string.confirm_yes)) }
+                                }
+                            }
                         }
-                    }
-                    if (askFalse) {
-                        Text(stringResource(R.string.overlay_false_wake_confirm), style = MaterialTheme.typography.bodyLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            OutlinedButton(onClick = { askFalse = false }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.confirm_no)) }
-                            Spacer(Modifier.weight(0.6f))
-                            Button(
-                                onClick = {
-                                    VoiceService.markWake(context)
-                                    cancel()
-                                },
-                                modifier = Modifier.weight(1f),
-                            ) { Text(stringResource(R.string.confirm_yes)) }
-                        }
-                    } else {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
+                        if (!askFalse && confirmation == null) {
+                            Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (fromWake) {
-                                    FilledTonalButton(onClick = { askFalse = true }) {
+                                    TextButton(onClick = { askFalse = true }) {
                                         Icon(Icons.Rounded.Flag, null, Modifier.size(ButtonDefaults.IconSize))
                                         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                                         Text(stringResource(R.string.overlay_false_wake), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                            }
-                            FilledIconButton(
-                                onClick = cancel,
-                                enabled = !closing,
-                                shapes = IconButtonDefaults.shapes(),
-                                modifier = Modifier.size(64.dp),
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError,
-                                ),
-                            ) { Icon(Icons.Rounded.Close, stringResource(R.string.home_cancel), Modifier.size(32.dp)) }
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                if (reply.isNotBlank() && tools.isNotEmpty()) {
+                                    AssistChip(
+                                        onClick = { openApp(OpenTarget.ACTIVITY) },
+                                        label = { Text(pluralStringResource(R.plurals.overlay_actions, tools.size, tools.size)) },
+                                        leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(AssistChipDefaults.IconSize)) },
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = { openApp(OpenTarget.KEYBOARD) }, enabled = !closing) {
+                                    Icon(Icons.Rounded.Keyboard, stringResource(R.string.overlay_keyboard))
+                                }
                                 SendNowButton(
-                                    visible = voice.phase == VoicePhase.LISTENING && confirmation == null && !closing,
+                                    visible = voice.phase == VoicePhase.LISTENING && !closing,
                                     motion = motion,
                                     onClick = { VoiceService.send(context, VoiceService.ACTION_SEND_NOW) },
                                 )

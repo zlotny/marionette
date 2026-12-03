@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="background">#FFFBF8FF</color>
+    <color name="widget_background">#F2FFF8EE</color>
+    <color name="widget_accent">#FFB8771F</color>
+    <color name="widget_text">#FF2D2620</color>
+    <color name="shortcut_background">#FFFFF1DC</color>
+    <color name="shortcut_foreground">#FF8A5A12</color>
     <color name="icon_start">#FF3D5AFE</color>
     <color name="icon_mid">#FF7C4DFF</color>
     <color name="icon_end">#FFE040FB</color>

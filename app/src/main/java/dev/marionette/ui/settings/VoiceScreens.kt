@@ -436,7 +436,7 @@ fun ConversationScreen(onBack: () -> Unit, onOpenHoldPhrases: () -> Unit) {
                         i, n,
                         headline = stringResource(R.string.voice_silence),
                         supporting = stringResource(R.string.voice_silence_body, agentName()),
-                        valueLabel = stringResource(R.string.unit_ms, silence.roundToInt()),
+                        valueLabel = stringResource(R.string.unit_s_decimal, silence.roundToInt() / 1000f),
                         value = silence,
                         valueRange = 400f..1500f,
                         steps = 10,
@@ -550,7 +550,13 @@ private fun EarconVolumeRow(index: Int, count: Int, percent: Int, phoneVolume: I
         index, count,
         headline = stringResource(R.string.voice_earcons_volume),
         supporting = stringResource(R.string.voice_earcons_volume_body),
-        valueLabel = value.roundToInt().let { if (it == VolumeOverride.MIN) stringResource(R.string.volume_muted) else VolumeOverride.label(it) },
+        valueLabel = value.roundToInt().let {
+            when (it) {
+                VolumeOverride.MIN -> stringResource(R.string.volume_muted)
+                0 -> stringResource(R.string.volume_normal)
+                else -> VolumeOverride.label(it)
+            }
+        },
         value = value,
         valueRange = VolumeOverride.MIN.toFloat()..VolumeOverride.MAX.toFloat(),
         steps = (VolumeOverride.MAX - VolumeOverride.MIN) / VolumeOverride.STEP - 1,

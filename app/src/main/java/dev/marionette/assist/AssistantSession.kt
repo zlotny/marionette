@@ -93,7 +93,7 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
         setContent {
             MarionetteTheme {
                 key(showCount) {
-                    AssistOverlay(sinceTurnId = sinceTurnId, onCancelTurn = { cancelTurn() }, onDismiss = ::hide, onScrim = ::blurBehind, followUp = followUp)
+                    AssistOverlay(sinceTurnId = sinceTurnId, onCancelTurn = { cancelTurn() }, onDismiss = ::hide, followUp = followUp)
                 }
             }
         }
@@ -132,7 +132,6 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
         watchScreen(false)
         if (screenTurnedOff && busy() && !MarionetteAccessibilityService.lockedRecently) cancelTurn()
         if (registry.currentState.isAtLeast(Lifecycle.State.STARTED)) registry.currentState = Lifecycle.State.CREATED
-        blurBehind(0f)
         super.onHide()
     }
 
@@ -167,16 +166,6 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
         if (busy()) cancel() else hide()
     }
 
-    private fun blurBehind(fraction: Float) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val w = window?.window ?: return
-        val radius = if (windows.isCrossWindowBlurEnabled) (fraction * MAX_BLUR_DP * context.resources.displayMetrics.density).roundToInt() else 0
-        val attrs = w.attributes
-        if (attrs.blurBehindRadius == radius) return
-        if (radius > 0) w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND) else w.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-        w.attributes = attrs.apply { blurBehindRadius = radius }
-    }
-
     @Suppress("DEPRECATION")
     private fun turnScreenOn(on: Boolean) {
         val flag = WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
@@ -200,7 +189,6 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
         const val EXTRA_ATTACH = "dev.marionette.ATTACH"
         const val EXTRA_SCREEN_ON = "dev.marionette.SCREEN_ON"
         const val EXTRA_FOLLOW_UP = "dev.marionette.FOLLOW_UP"
-        private const val MAX_BLUR_DP = 24f
 
         @Volatile
         private var shown: AssistantSession? = null

@@ -1,5 +1,15 @@
 package dev.marionette.ui.onboarding
 
+import dev.marionette.ui.components.PuppetMark
+import dev.marionette.voice.TriggerSource
+import dev.marionette.voice.VoiceService
+import dev.marionette.agent.TurnStatus
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Surface
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -97,9 +107,11 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
 
     val accesses = Access.relevant(context, settings)
     var name by rememberSaveable { mutableStateOf(settings.agentName) }
+    var later by rememberSaveable { mutableStateOf(false) }
+    val turns by MarionetteApp.graph.conversation.turns.collectAsStateWithLifecycle()
     val canContinue = when (step) {
         OnboardingStep.NAME -> name.isNotBlank()
-        OnboardingStep.BACKEND -> form.passed
+        OnboardingStep.BACKEND -> form.passed || later
         OnboardingStep.PERMISSIONS -> accesses.filter { it.essential }.all(access::isGranted)
         OnboardingStep.WAKE -> voice.phase != VoicePhase.ENROLLING
         else -> true
@@ -139,7 +151,7 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                 verticalArrangement = if (current == OnboardingStep.WELCOME || current == OnboardingStep.DONE) Arrangement.Center else Arrangement.Top,
             ) {
                 when (current) {
-                    OnboardingStep.WELCOME -> Hero(R.string.onboarding_welcome_title, R.string.onboarding_welcome_body)
+                    OnboardingStep.WELCOME -> Hero(R.string.onboarding_welcome_title, R.string.onboarding_welcome_body, mark = true)
                     OnboardingStep.NAME -> {
                         StepHeader(R.string.onboarding_name_title, R.string.onboarding_name_body)
                         OutlinedTextField(
@@ -162,6 +174,19 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                         Text(stringResource(R.string.onboarding_backend_title, form.provider.title), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(24.dp))
                         BackendSetup(form, backendActions, compact = true)
+                        if (!form.passed) {
+                            Spacer(Modifier.height(24.dp))
+                            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(stringResource(R.string.onboarding_no_key_title), style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(R.string.onboarding_no_key_body, agentName()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(onClick = {
+                                        later = true
+                                        index++
+                                    }) { Text(stringResource(R.string.onboarding_later)) }
+                                }
+                            }
+                        }
                     }
                     OnboardingStep.PERMISSIONS -> {
                         StepHeader(R.string.onboarding_permissions_title, R.string.onboarding_permissions_body)
@@ -197,7 +222,30 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                             SpeechEnrollment()
                         }
                     }
-                    OnboardingStep.DONE -> Hero(R.string.onboarding_done_title, R.string.onboarding_done_body)
+                    OnboardingStep.DONE -> {
+                        Hero(R.string.onboarding_done_title, if (form.passed || settings.isBackendConfigured) R.string.onboarding_done_try else R.string.onboarding_done_body)
+                        if (form.passed || settings.isBackendConfigured) {
+                            Spacer(Modifier.height(24.dp))
+                            val answered = turns.any { it.status == TurnStatus.ANSWERED }
+                            if (answered) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.onboarding_done_worked), style = MaterialTheme.typography.titleMedium)
+                                }
+                            } else {
+                                FilledTonalButton(
+                                    onClick = { VoiceService.send(context, VoiceService.ACTION_TALK, TriggerSource.BUTTON) },
+                                    enabled = !voice.phase.let { it == VoicePhase.LISTENING || it == VoicePhase.THINKING || it == VoicePhase.TRANSCRIBING || it == VoicePhase.SPEAKING },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp),
+                                ) {
+                                    Icon(Icons.Rounded.Mic, null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.onboarding_try_now))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -239,9 +287,9 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
 }
 
 @Composable
-private fun Hero(title: Int, body: Int) {
+private fun Hero(title: Int, body: Int, mark: Boolean = false) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        VoiceOrb(size = 180.dp)
+        if (mark) PuppetMark(size = 140.dp) else VoiceOrb(size = 180.dp)
         Spacer(Modifier.height(40.dp))
         Text(
             stringResource(title, agentName()),

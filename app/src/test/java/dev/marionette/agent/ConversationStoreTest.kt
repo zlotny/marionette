@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -49,5 +50,31 @@ class ConversationStoreTest {
         store.delete(id)
         settle { false }
         assertFalse(File(dir, "$id.json").exists())
+    }
+
+    @Test
+    fun replyReachesItsChatAfterSwitching() {
+        val store = Conversation(dir, scope)
+        store.start(Turn(1, "hello", TurnSource.VOICE))
+        val first = store.current.value.id
+        store.newChat()
+        store.update(1) { it.copy(reply = "done", status = TurnStatus.ANSWERED) }
+        assertEquals("done", store.chats.value.first { it.id == first }.turns.single().reply)
+        assertTrue(store.current.value.turns.isEmpty())
+    }
+
+    @Test
+    fun restoresRecentChatAfterRestart() {
+        val first = Conversation(dir, scope)
+        first.start(Turn(1, "hello", TurnSource.TEXT))
+        first.update(1) { it.copy(reply = "done", status = TurnStatus.ANSWERED) }
+        val id = first.current.value.id
+        settle { File(dir, "$id.json").exists() }
+        val restored = Conversation(dir, scope) { true }
+        settle { restored.current.value.id == id }
+        assertEquals(id, restored.current.value.id)
+        val fresh = Conversation(dir, scope) { false }
+        settle { false }
+        assertTrue(fresh.current.value.turns.isEmpty())
     }
 }

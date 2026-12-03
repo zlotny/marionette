@@ -1,5 +1,6 @@
 package dev.marionette.ui.settings
 
+import androidx.compose.material3.SwitchDefaults
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
@@ -21,7 +22,6 @@ import dev.marionette.MarionetteApp
 import dev.marionette.R
 import dev.marionette.ui.agentName
 import dev.marionette.access.Access
-import dev.marionette.access.AccessKind
 import dev.marionette.tools.Tool
 import dev.marionette.tools.ToolCategory
 import dev.marionette.ui.ToolPresentations
@@ -116,7 +116,9 @@ private fun ToolCard(
                 stringResource(presentation.description)
             },
             leading = {
-                if (enabled) {
+                if (enabled && missing != null) {
+                    SettingsIcon(presentation.icon, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                } else if (enabled) {
                     SettingsIcon(presentation.icon)
                 } else {
                     SettingsIcon(presentation.icon, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)
@@ -126,10 +128,18 @@ private fun ToolCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (missing != null && enabled) {
                         TextButton(onClick = { access.request(missing) }) {
-                            Text(stringResource(if (missing.kind == AccessKind.RUNTIME) R.string.access_allow else R.string.access_open))
+                            Text(stringResource(R.string.access_allow))
                         }
                     }
-                    Switch(checked = enabled, onCheckedChange = toggle)
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = toggle,
+                        colors = if (missing != null && enabled) {
+                            SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.error, checkedThumbColor = MaterialTheme.colorScheme.onError)
+                        } else {
+                            SwitchDefaults.colors()
+                        },
+                    )
                 }
             },
             onClick = { toggle(!enabled) },

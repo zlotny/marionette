@@ -117,6 +117,7 @@ object Phonon {
             Logger.i("Phonon ${result.samples * 1000 / SAMPLE_RATE} ms of audio, first audio ${result.ttfaMs.toLong()} ms, total ${result.totalMs.toLong()} ms ($lang, $wanted)")
             target.data.close()
         } catch (e: Throwable) {
+            target.rate.completeExceptionally(e)
             target.data.close(e)
             throw e
         }

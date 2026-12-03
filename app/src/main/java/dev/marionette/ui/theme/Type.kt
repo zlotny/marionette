@@ -1,17 +1,28 @@
 package dev.marionette.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import dev.marionette.R
 
 private val Base = Typography()
 
+val Geist = FontFamily(
+    Font(R.font.geist, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.geist, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.geist, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+)
+
 val MarionetteTypography = Base.copy(
-    displayMedium = Base.displayMedium.copy(fontWeight = FontWeight.Medium, letterSpacing = (-0.5).sp),
-    displaySmall = Base.displaySmall.copy(fontWeight = FontWeight.Medium, letterSpacing = (-0.25).sp),
-    headlineLarge = Base.headlineLarge.copy(fontWeight = FontWeight.Medium),
-    headlineMedium = Base.headlineMedium.copy(fontWeight = FontWeight.Medium),
-    headlineSmall = Base.headlineSmall.copy(fontWeight = FontWeight.Medium),
-    titleLarge = Base.titleLarge.copy(fontWeight = FontWeight.Medium),
+    displayLarge = Base.displayLarge.copy(fontFamily = Geist, fontWeight = FontWeight.Medium, letterSpacing = (-0.75).sp),
+    displayMedium = Base.displayMedium.copy(fontFamily = Geist, fontWeight = FontWeight.Medium, letterSpacing = (-0.5).sp),
+    displaySmall = Base.displaySmall.copy(fontFamily = Geist, fontWeight = FontWeight.Medium, letterSpacing = (-0.25).sp),
+    headlineLarge = Base.headlineLarge.copy(fontFamily = Geist, fontWeight = FontWeight.Medium, letterSpacing = (-0.25).sp),
+    headlineMedium = Base.headlineMedium.copy(fontFamily = Geist, fontWeight = FontWeight.Medium),
+    headlineSmall = Base.headlineSmall.copy(fontFamily = Geist, fontWeight = FontWeight.Medium),
+    titleLarge = Base.titleLarge.copy(fontFamily = Geist, fontWeight = FontWeight.Medium),
     bodyLarge = Base.bodyLarge.copy(lineHeight = 26.sp),
 )

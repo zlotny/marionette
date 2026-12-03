@@ -1,5 +1,10 @@
 package dev.marionette.ui.home
 
+import dev.marionette.MarionetteApp
+import dev.marionette.ui.OpenTarget
+import dev.marionette.ui.AppRequests
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -53,7 +58,6 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
@@ -207,6 +211,7 @@ fun HomeScreen(
             onArchive = viewModel.chatActions.onArchive,
             onDelete = viewModel.chatActions.onDelete,
             onDeleteArchived = viewModel.chatActions.onDeleteArchived,
+            onActivity = { closeDrawerThen(onOpenActivity) },
         )
     }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -272,7 +277,6 @@ fun HomeScreen(
                                     Icon(Icons.Rounded.AddComment, stringResource(R.string.home_new_conversation))
                                 }
                             }
-                            IconButton(onClick = onOpenActivity, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.History, stringResource(R.string.activity_title)) }
                             IconButton(onClick = onOpenSettings, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Rounded.Settings, stringResource(R.string.settings_title)) }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -380,16 +384,16 @@ private fun AccessBanner(onReview: () -> Unit) {
     Surface(
         onClick = onReview,
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.errorContainer,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.s),
     ) {
         Row(Modifier.heightIn(min = 56.dp).padding(start = Space.l, end = Space.l, top = Space.s, bottom = Space.s), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+            Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
             Spacer(Modifier.size(Space.m))
             Text(
                 stringResource(R.string.home_banner_missing, agentName()),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.size(Space.m))
@@ -397,7 +401,7 @@ private fun AccessBanner(onReview: () -> Unit) {
                 stringResource(R.string.home_banner_fix),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
         }
     }
@@ -441,12 +445,8 @@ private fun EmptyState(modifier: Modifier, active: Boolean, onSuggestion: (Strin
                     modifier = Modifier.rise(1),
                 )
                 Spacer(Modifier.height(Space.xl))
-                val suggestions = listOf(
-                    stringResource(R.string.suggestion_fuel),
-                    stringResource(R.string.suggestion_timer),
-                    stringResource(R.string.suggestion_supermarket),
-                    stringResource(R.string.suggestion_alarm),
-                )
+                val disabled by remember { MarionetteApp.graph.settings.settings.map { it.disabledTools } }.collectAsStateWithLifecycle(emptySet())
+                val suggestions = SUGGESTIONS.filter { it.second !in disabled }.take(4).map { stringResource(it.first) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     suggestions.forEachIndexed { index, text ->
                         Surface(
@@ -675,6 +675,14 @@ private fun Composer(busy: Boolean, onSend: (String) -> Unit, onStop: () -> Unit
     var text by rememberSaveable { mutableStateOf("") }
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.motionScheme
+    val focus = remember { FocusRequester() }
+    val open by AppRequests.open.collectAsStateWithLifecycle()
+    LaunchedEffect(open) {
+        if (open?.first != OpenTarget.KEYBOARD) return@LaunchedEffect
+        AppRequests.consume()
+        delay(KEYBOARD_FOCUS_DELAY_MILLIS)
+        runCatching { focus.requestFocus() }
+    }
     val send = {
         if (text.isNotBlank()) {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -699,7 +707,7 @@ private fun Composer(busy: Boolean, onSend: (String) -> Unit, onStop: () -> Unit
                     text = it
                 },
                 placeholder = { Text(stringResource(R.string.home_input_hint, agentName()), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.weight(1f).onPreviewKeyEvent {
+                modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent {
                     if (it.key == Key.Enter && !it.isShiftPressed && it.type == KeyEventType.KeyDown && text.isNotBlank()) {
                         send()
                         true
@@ -811,3 +819,14 @@ private fun FailedReply(turn: Turn) {
         }
     }
 }
+
+private const val KEYBOARD_FOCUS_DELAY_MILLIS = 300L
+
+private val SUGGESTIONS = listOf(
+    R.string.suggestion_timer to "set_timer",
+    R.string.suggestion_calendar to "list_events",
+    R.string.suggestion_music to "play_media",
+    R.string.suggestion_message to "send_message",
+    R.string.suggestion_place to "find_places",
+    R.string.suggestion_alarm to "set_alarm",
+)

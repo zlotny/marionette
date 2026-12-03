@@ -3,7 +3,14 @@ package dev.marionette.tools
 import dev.marionette.R
 import android.content.res.Resources
 import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ContentProviderOperation
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.os.SystemClock
+import android.os.Build
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -21,7 +28,9 @@ import dev.marionette.core.obj
 import dev.marionette.core.string
 import dev.marionette.launch.LaunchStatus
 import dev.marionette.tools.places.FindPlacesTool
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -47,7 +56,33 @@ object Contacts {
         return choose(scored(load(context.contentResolver), to))
     }
 
-    private suspend fun load(resolver: ContentResolver): List<ContactPhone> = withContext(Dispatchers.IO) {
+    @Volatile private var cached: List<ContactPhone>? = null
+    @Volatile private var cachedAt = 0L
+    @Volatile private var observer: ContentObserver? = null
+
+    private suspend fun load(resolver: ContentResolver): List<ContactPhone> {
+        val now = SystemClock.elapsedRealtime()
+        cached?.takeIf { now - cachedAt < CACHE_MILLIS }?.let { return it }
+        return query(resolver).also {
+            cached = it
+            cachedAt = now
+            watch(resolver)
+        }
+    }
+
+    private fun watch(resolver: ContentResolver) {
+        if (observer != null) return
+        val watcher = object : ContentObserver(null) {
+            override fun onChange(selfChange: Boolean) {
+                cached = null
+            }
+        }
+        runCatching { resolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, watcher) }.onSuccess { observer = watcher }
+    }
+
+    private const val CACHE_MILLIS = 120_000L
+
+    private suspend fun query(resolver: ContentResolver): List<ContactPhone> = withContext(Dispatchers.IO) {
         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -355,11 +390,37 @@ class SendSmsTool : Tool {
             ?: return ToolResults.error("bad_arguments", "number is required.")
         val text = args.string("text")?.takeIf { it.isNotBlank() } ?: return ToolResults.error("bad_arguments", "text is required.")
         val sms = smsManager(ctx.context) ?: return ToolResults.error("no_sms", "This device cannot send SMS.")
-        sms.sendMultipartTextMessage(number, null, sms.divideMessage(text), null, null)
-        return ToolResults.ok("status" to "sent", "to" to args.string("name"), "number" to number)
+        val parts = sms.divideMessage(text)
+        val action = "${ctx.context.packageName}.SMS_SENT.${System.nanoTime()}"
+        val outcome = CompletableDeferred<Int>()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (resultCode != Activity.RESULT_OK || !outcome.isCompleted) outcome.complete(resultCode)
+            }
+        }
+        ContextCompat.registerReceiver(ctx.context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            val sent = ArrayList(parts.indices.map {
+                PendingIntent.getBroadcast(ctx.context, it, Intent(action).setPackage(ctx.context.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+            })
+            sms.sendMultipartTextMessage(number, null, parts, sent, null)
+            val code = withTimeoutOrNull(SENT_WAIT_MILLIS) { outcome.await() }
+            return when (code) {
+                null -> ToolResults.ok("status" to "queued", "to" to args.string("name"), "number" to number)
+                Activity.RESULT_OK -> ToolResults.ok("status" to "sent", "to" to args.string("name"), "number" to number)
+                else -> ToolResults.error("sms_failed", "The phone could not send the SMS (code $code). No signal or no SMS plan.")
+            }
+        } finally {
+            runCatching { ctx.context.unregisterReceiver(receiver) }
+        }
     }
 
-    private fun smsManager(context: Context): SmsManager? = context.getSystemService(SmsManager::class.java)
+    private fun smsManager(context: Context): SmsManager? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) context.getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
+
+    private companion object {
+        const val SENT_WAIT_MILLIS = 8_000L
+    }
 }
 
 class ReadSmsTool : Tool {

@@ -1,5 +1,7 @@
 package dev.marionette.ui.settings
 
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.RowScope
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedVisibility
@@ -436,15 +438,20 @@ internal fun LiveProgressSection(form: BackendForm, actions: BackendActions) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun TestSection(form: BackendForm, actions: BackendActions) {
-    Button(onClick = actions.onTest, enabled = form.canTest && !form.testing, modifier = Modifier.fillMaxWidth()) {
+internal fun TestSection(form: BackendForm, actions: BackendActions, primary: Boolean = true) {
+    val label: @Composable RowScope.() -> Unit = {
         if (form.testing) {
-            LoadingIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
+            LoadingIndicator(Modifier.size(24.dp), color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)
             Spacer(Modifier.size(8.dp))
             Text(stringResource(R.string.backend_testing))
         } else {
             Text(stringResource(R.string.backend_test))
         }
+    }
+    if (primary) {
+        Button(onClick = actions.onTest, enabled = form.canTest && !form.testing, modifier = Modifier.fillMaxWidth(), content = label)
+    } else {
+        FilledTonalButton(onClick = actions.onTest, enabled = form.canTest && !form.testing, modifier = Modifier.fillMaxWidth(), content = label)
     }
     AnimatedVisibility(form.probe != null) {
         form.probe?.let { ProbeCard(it) }
@@ -489,12 +496,12 @@ fun AgentSetupCard(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SendContextRow(index: Int, count: Int) {
+fun SendContextRow(index: Int, count: Int, explained: Boolean = false) {
     val settings by MarionetteApp.graph.settings.settings.collectAsStateWithLifecycle()
     SwitchRow(
         index, count,
         headline = stringResource(R.string.send_context),
-        supporting = stringResource(R.string.send_context_body),
+        supporting = if (explained) null else stringResource(R.string.send_context_body),
         checked = settings.sendContext,
         onCheckedChange = { on -> updateSettings { it.copy(sendContext = on) } },
     )

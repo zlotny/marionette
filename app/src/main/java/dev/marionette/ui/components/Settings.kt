@@ -1,5 +1,6 @@
 package dev.marionette.ui.components
 
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -383,6 +384,11 @@ fun SliderRow(
                 valueRange = valueRange,
                 steps = steps,
                 onValueChangeFinished = onValueChangeFinished,
+                colors = if (steps > MAX_VISIBLE_TICKS) {
+                    SliderDefaults.colors(activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent)
+                } else {
+                    SliderDefaults.colors()
+                },
                 modifier = Modifier.semantics { stateDescription = valueLabel },
             )
         }
@@ -544,3 +550,5 @@ fun CardRow(
         }
     }
 }
+
+private const val MAX_VISIBLE_TICKS = 10

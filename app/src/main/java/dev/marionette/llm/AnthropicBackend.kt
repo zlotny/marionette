@@ -192,6 +192,7 @@ class AnthropicBackend(
         private val blocks = sortedMapOf<Int, Block>()
         private var input = 0
         private var output = 0
+        private var stopReason: String? = null
 
         fun event(json: JsonObject, onText: (String) -> Unit) {
             when (json.string("type")) {
@@ -216,7 +217,10 @@ class AnthropicBackend(
                         "signature_delta" -> delta.string("signature")?.let { block.signature.append(it) }
                     }
                 }
-                "message_delta" -> json["usage"].obj()?.let { output = it.int("output_tokens") ?: output }
+                "message_delta" -> {
+                    json["delta"].obj()?.string("stop_reason")?.let { stopReason = it }
+                    json["usage"].obj()?.let { output = it.int("output_tokens") ?: output }
+                }
                 "error" -> throw LlmException(null, json["error"].obj()?.string("message") ?: json.toString())
             }
         }
@@ -226,6 +230,7 @@ class AnthropicBackend(
             blocks.values.filter { it.type == "tool_use" }.map { ToolCall(it.id, it.name, it.text.toString().ifBlank { "{}" }) },
             Usage(input, output),
             blocks.values.mapNotNull { it.native() },
+            stopReason,
         )
     }
 

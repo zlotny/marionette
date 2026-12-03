@@ -189,7 +189,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[Keys.thinking] = s.thinking
         p[Keys.recentModels] = s.recentModels.joinToString("\n")
         Keys.credentials.forEach { (credential, key) ->
-            s.credentials[credential]?.takeIf { it.isNotBlank() }?.let { p[key] = SecretStore.seal(it, p[key]) } ?: p.remove(key)
+            s.credentials[credential]?.takeIf { it.isNotBlank() }?.let { p[key] = SecretStore.seal(it, p[key]) } ?: run { if (!SecretStore.unreadable(p[key])) p.remove(key) }
         }
         p.remove(Keys.legacyApiKey)
         p.remove(Keys.legacySttApiKey)

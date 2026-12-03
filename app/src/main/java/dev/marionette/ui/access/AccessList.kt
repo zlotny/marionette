@@ -36,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import dev.marionette.R
 import dev.marionette.ui.agentName
 import dev.marionette.access.Access
-import dev.marionette.access.AccessKind
 import dev.marionette.ui.components.SettingsGroup
 import dev.marionette.ui.components.SettingsIcon
 import dev.marionette.ui.components.SettingsRow
@@ -106,8 +105,7 @@ private fun AccessRow(index: Int, count: Int, access: Access, state: AccessState
                         stringResource(
                             when {
                                 blocked -> R.string.access_open_settings
-                                access.kind == AccessKind.RUNTIME -> R.string.access_allow
-                                else -> R.string.access_open
+                                else -> R.string.access_allow
                             },
                         ),
                     )

@@ -5,6 +5,7 @@ import android.content.res.Resources
 import dev.marionette.R
 import dev.marionette.core.LinkSpeed
 import dev.marionette.core.Logger
+import dev.marionette.core.isJsonObject
 import dev.marionette.core.jsonOf
 import dev.marionette.core.parseObject
 import dev.marionette.core.string
@@ -88,6 +89,8 @@ class Agent(
     @Volatile private var linkPausedUntil = 0L
     @Volatile private var unsentResults: List<ChatMessage> = emptyList()
     private var toolsRan = false
+    private var turnMessage: ChatMessage.User? = null
+    @Volatile private var presync: Job? = null
     private val diskWrites = Dispatchers.IO.limitedParallelism(1)
     @Volatile private var lastRequest = 0L
 
@@ -112,11 +115,13 @@ class Agent(
     fun warmUp() {
         val s = settings.current
         val now = System.currentTimeMillis()
+        if (s.provider == Provider.OPENCLAW && s.isBackendConfigured && !lock.isLocked) presyncThinking(s)
         if (!s.warmOnWake || !s.isBackendConfigured || now - lastRequest < WARM_GAP_MILLIS) return
         if (LinkSpeed.slow(context)) {
             Logger.i("Warm-up skipped: slow link (${LinkSpeed.uploadKbps?.toInt()} kbit/s up)")
             return
         }
+        val previous = lastRequest
         lastRequest = now
         val config = if (startsNewChat(TurnSource.VOICE, s)) s.backendFor(null, null) else backendConfig(s, conversation.current.value)
         scope.launch(Dispatchers.IO) {
@@ -126,6 +131,7 @@ class Agent(
                 backend.complete(prompt.build(s), listOf(ChatMessage.User(WARM_PROMPT)), specs)
                 Logger.i("Warm-up done in ${System.currentTimeMillis() - now} ms")
             } catch (e: Exception) {
+                if (lastRequest == now) lastRequest = previous
                 if (e is CancellationException) throw e
                 Logger.w("Warm-up failed", e)
             }
@@ -170,6 +176,7 @@ class Agent(
         try {
             unsentResults = emptyList()
             toolsRan = false
+            turnMessage = null
             MarionetteAccessibilityService.instance?.forgetScreen()
             delivering?.let { withTimeoutOrNull(DELIVERY_WAIT_MILLIS) { it.join() } }
             val result = loop(id, input, source, trace, onProgress, onQuiet)
@@ -182,12 +189,14 @@ class Agent(
         } catch (e: CancellationException) {
             if (settings.current.provider.isAgent) carry(unsentResults)
             closeOpenCalls()
+            settleHistory()
             conversation.update(id) { it.copy(status = TurnStatus.CANCELLED) }
             trace.error = "cancelled"
             throw e
         } catch (e: Exception) {
             Logger.w("Turn failed", e)
             closeOpenCalls()
+            settleHistory()
             val message = if (toolsRan && e is IOException) spokenResources().getString(R.string.error_not_finished) else friendlyError(e)
             if (settings.current.provider.isAgent) carry(unsentResults)
             conversation.update(id) { it.copy(reply = message, status = TurnStatus.FAILED, error = errorDetail(e), undelivered = e is NotDelivered && !toolsRan) }
@@ -244,7 +253,10 @@ class Agent(
             coroutineScope {
                 val block = async(Dispatchers.Default) { if (s.sendContext) ContextBlock.render(device.snapshot(s.contextFields, s.language), s.contextFields) else "" }
                 launch {
-                    if (s.provider == Provider.OPENCLAW) syncSessionThinking(s, chat, config.thinking, user)
+                    if (s.provider == Provider.OPENCLAW) {
+                        presync?.join()
+                        syncSessionThinking(s, conversation.current.value.takeIf { it.id == chat.id } ?: chat, config.thinking, user)
+                    }
                     if (s.liveProgress) watcher = watchProgress(s, user, linkEvent)
                 }
                 block.await()
@@ -253,10 +265,11 @@ class Agent(
             watcher?.cancel()
             throw e
         }
-        val message = ChatMessage.User(SystemPrompt.withContext(input, contextBlock))
+        val message = ChatMessage.User(SystemPrompt.withContext(SharedContent.prompt(input, SharedContent.take()), contextBlock))
         pending += message
         history.replaceAll { compact(it) }
         history += message
+        turnMessage = message
         trimHistory()
         val system = prompt.build(s)
         trace.contextBlock = contextBlock
@@ -270,7 +283,7 @@ class Agent(
                 val streamed = StringBuilder()
                 var firstText: Long? = null
                 var shownAt = 0L
-                val reply = courier.send { upload ->
+                val request: suspend (Upload) -> LlmReply = { upload ->
                     backend.complete(system, outgoing(), specs, onAccepted = { delivered(upload) }, onUpload = upload::progress) { delta ->
                         if (firstText == null) firstText = System.currentTimeMillis() - started
                         streamed.append(delta)
@@ -281,9 +294,20 @@ class Agent(
                         }
                     }
                 }
+                val reply = try {
+                    courier.send(request)
+                } catch (e: LlmException) {
+                    if (e.status !in HISTORY_REJECTED || s.provider.isAgent || !dropOlderHistory()) throw e
+                    Logger.w("Backend rejected the history (HTTP ${e.status}), retrying with this turn only", e)
+                    streamed.clear()
+                    courier.send(request)
+                }
                 val elapsed = System.currentTimeMillis() - started
                 trace.round(round, elapsed, firstText, reply.text, reply.toolCalls, reply.usage?.inputTokens, reply.usage?.outputTokens)
                 scope.launch(diskWrites) { modelStats.record(s.provider.name, statsModel, config.thinking?.id.orEmpty(), elapsed, reply.usage?.inputTokens, reply.usage?.outputTokens) }
+                if (reply.toolCalls.isEmpty() && reply.text.isBlank() && !toolsRan) {
+                    throw LlmException(null, if (reply.stopReason in REFUSALS) "The model refused to answer" else "The model returned an empty reply (${reply.stopReason ?: "no reason"})")
+                }
                 val assistant = ChatMessage.Assistant(reply.text, reply.toolCalls, reply.native)
                 history += assistant
                 pending.clear()
@@ -351,7 +375,7 @@ class Agent(
             return Reply(final.text.trim())
         } finally {
             watcher?.cancel()
-            if (toolContext.dismissedKeyguard && s.relockAfterScreenControl) MarionetteAccessibilityService.lockScreen()
+            if (toolContext.dismissedKeyguard && s.relockAfterScreenControl && !MarionetteAccessibilityService.lockScreen()) RelockNotice.post(context)
         }
     }
 
@@ -380,6 +404,23 @@ class Agent(
 
     private fun endsSilent(call: ToolCall): Boolean =
         call.name in SILENT_TOOLS || (call.name == "media_control" && parseObject(call.arguments).string("action") in setOf("play", "next", "previous", "toggle"))
+
+    private fun dropOlderHistory(): Boolean {
+        val start = turnMessage?.let { m -> history.indexOfLast { it === m } } ?: return false
+        if (start <= 0) return false
+        repeat(start) { history.removeAt(0) }
+        return true
+    }
+
+    private fun settleHistory() {
+        val start = turnMessage?.let { m -> history.indexOfLast { it === m } } ?: return
+        if (start < 0) return
+        if (!toolsRan) {
+            while (history.size > start) history.removeAt(history.lastIndex)
+        } else if (history.last() !is ChatMessage.Assistant || (history.last() as ChatMessage.Assistant).toolCalls.isNotEmpty()) {
+            history += ChatMessage.Assistant(CANCELLED_REPLY)
+        }
+    }
 
     private fun closeOpenCalls() {
         val last = history.indexOfLast { it is ChatMessage.Assistant && it.toolCalls.isNotEmpty() }
@@ -430,6 +471,15 @@ class Agent(
         }
     }
 
+    private fun presyncThinking(s: AppSettings) {
+        if (presync?.isActive == true) return
+        if (startsNewChat(TurnSource.VOICE, s)) conversation.newChat()
+        val chat = conversation.current.value
+        val thinking = backendConfig(s, chat).thinking
+        if (thinking?.id.orEmpty() == chat.sessionThinking) return
+        presync = scope.launch(Dispatchers.IO) { syncSessionThinking(s, chat, thinking, sessionUser(chat.id)) }
+    }
+
     private suspend fun syncSessionThinking(s: AppSettings, chat: Chat, thinking: Thinking?, user: String) {
         val wanted = thinking?.id.orEmpty()
         if (wanted == chat.sessionThinking || !s.liveProgress || System.currentTimeMillis() < linkPausedUntil) return
@@ -465,6 +515,10 @@ class Agent(
 
     private suspend fun executeTool(id: Long, call: ToolCall, ctx: ToolContext, source: TurnSource, trace: TraceBuilder): JsonObject {
         val tool = registry[call.name]
+        if (!isJsonObject(call.arguments)) {
+            Logger.w("Tool ${call.name} got invalid arguments: ${call.arguments.take(200)}")
+            return ToolResults.error("invalid_arguments", "The arguments were not a complete JSON object (the reply may have been cut). Call the tool again with valid arguments.")
+        }
         val requested = parseObject(call.arguments)
         conversation.update(id) { it.copy(steps = it.steps + ToolStep(call.id, call.name, tool?.summary(requested) ?: call.name, StepStatus.RUNNING)) }
         val started = System.currentTimeMillis()
@@ -519,6 +573,8 @@ class Agent(
     }
 
     private fun compact(message: ChatMessage): ChatMessage = when {
+        message is ChatMessage.Assistant && message.native.any { it.string("type") in THINKING_BLOCKS } ->
+            message.copy(native = message.native.filterNot { it.string("type") in THINKING_BLOCKS })
         message !is ChatMessage.ToolResult -> message
         message.name in SCREEN_TOOLS && message.content.length > OLD_SCREEN_CHARS ->
             message.copy(content = """{"ok":true,"note":"older screen content dropped"}""", imageJpeg = null)
@@ -582,6 +638,9 @@ class Agent(
         private val SILENT_TOOLS = setOf("play_media", "call")
         private const val CANCELLED_RESULT = """{"ok":false,"error":"cancelled_by_user","message":"The user cancelled the turn. Do not run this again."}"""
         private const val CANCELLED_REPLY = "(cancelled)"
+        private val REFUSALS = setOf("refusal", "content_filter")
+        private val THINKING_BLOCKS = setOf("thinking", "redacted_thinking")
+        private val HISTORY_REJECTED = setOf(400, 413)
         private const val LATE_NOTE_MILLIS = 600L
         private const val NOTE_POLL_MILLIS = 50L
         private const val DELIVERY_WAIT_MILLIS = 8_000L

@@ -319,8 +319,7 @@ class TimersTool : Tool {
             val button = ClockTimers.button(sbn, kind) ?: return index > 0
             button.actionIntent.send()
             withTimeoutOrNull(PRESS_WAIT_MILLIS) {
-                while (ClockTimers.active().firstOrNull { it.key == key }?.notification?.`when` == sbn.notification.`when` &&
-                    ClockTimers.active().firstOrNull { it.key == key }?.postTime == sbn.postTime) delay(POLL_MILLIS)
+                while (ClockTimers.active().firstOrNull { it.key == key }?.let { it.notification.`when` == sbn.notification.`when` && it.postTime == sbn.postTime } == true) delay(POLL_MILLIS)
             }
         }
         return true

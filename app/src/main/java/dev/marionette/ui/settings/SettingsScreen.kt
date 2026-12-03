@@ -47,6 +47,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
     val context = LocalContext.current
     val graph = MarionetteApp.graph
     val settings by graph.settings.settings.collectAsStateWithLifecycle()
+    val update by MarionetteApp.graph.updates.available.collectAsStateWithLifecycle()
     val voice by VoiceBus.status.collectAsStateWithLifecycle()
     val audioDevices by graph.audioRoutes.devices.collectAsStateWithLifecycle()
     val audioConnected by graph.audioRoutes.connected.collectAsStateWithLifecycle()
@@ -231,7 +232,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
             }
         }
         item {
-            SettingsGroup(stringResource(R.string.settings_group_accounts)) {
+            SettingsGroup(stringResource(R.string.settings_group_app)) {
                 item { i, n ->
                     SettingsRow(
                         i, n,
@@ -241,10 +242,6 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
                         onClick = { onOpen(SettingsNavigation.Credentials) },
                     )
                 }
-            }
-        }
-        item {
-            SettingsGroup(null) {
                 item { i, n ->
                     SettingsRow(
                         i, n,
@@ -258,7 +255,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
                     SettingsRow(
                         i, n,
                         headline = stringResource(R.string.settings_about),
-                        supporting = stringResource(R.string.settings_about_summary, BuildConfig.VERSION_NAME),
+                        supporting = update?.let { stringResource(R.string.about_update_available, it.version) } ?: stringResource(R.string.settings_about_summary, BuildConfig.VERSION_NAME),
                         leading = { SettingsIcon(Icons.Rounded.Info) },
                         onClick = { onOpen(SettingsNavigation.About) },
                     )

@@ -66,7 +66,11 @@ data class Chat(
         turns.any { it.input.contains(query, ignoreCase = true) || it.reply.contains(query, ignoreCase = true) }
 }
 
-class Conversation(private val directory: File? = null, private val scope: CoroutineScope? = null) {
+class Conversation(
+    private val directory: File? = null,
+    private val scope: CoroutineScope? = null,
+    private val resumes: (idleMillis: Long) -> Boolean = { false },
+) {
     private val _chats = MutableStateFlow<List<Chat>>(emptyList())
     val chats: StateFlow<List<Chat>> = _chats.asStateFlow()
 
@@ -87,13 +91,18 @@ class Conversation(private val directory: File? = null, private val scope: Corou
         chat.copy(title = chat.title.ifBlank { titleFrom(turn.input) }, turns = chat.turns + turn, updated = System.currentTimeMillis())
     }
 
-    fun update(id: Long, transform: (Turn) -> Turn) = edit(persist = { chat -> chat.turns.any { it.id == id && it.status != TurnStatus.THINKING } }) { chat ->
-        val turns = chat.turns.map { turn -> if (turn.id == id) transform(turn) else turn }
-        val settled = turns.any { it.id == id && it.status != TurnStatus.THINKING }
-        chat.copy(turns = turns, updated = if (settled) System.currentTimeMillis() else chat.updated)
+    fun update(id: Long, transform: (Turn) -> Turn) {
+        val apply = { chat: Chat ->
+            val turns = chat.turns.map { turn -> if (turn.id == id) transform(turn) else turn }
+            val settled = turns.any { it.id == id && it.status != TurnStatus.THINKING }
+            chat.copy(turns = turns, updated = if (settled) System.currentTimeMillis() else chat.updated)
+        }
+        if (_current.value.turns.any { it.id == id }) {
+            edit(persist = { chat -> chat.turns.any { it.id == id && it.status != TurnStatus.THINKING } }, transform = apply)
+            return
+        }
+        _chats.value.firstOrNull { chat -> chat.turns.any { it.id == id } }?.let { change(it.id, apply) }
     }
-
-    fun clear() = newChat()
 
     fun newChat() {
         if (_current.value.turns.isEmpty()) return
@@ -179,6 +188,10 @@ class Conversation(private val directory: File? = null, private val scope: Corou
             }
         }
         _chats.update { current -> (current + loaded.filterNot { chat -> current.any { it.id == chat.id } }).sortedByDescending { it.updated } }
+        synchronized(this) {
+            if (_current.value.turns.isNotEmpty()) return
+            _chats.value.firstOrNull { !it.archived }?.takeIf { resumes(System.currentTimeMillis() - it.updated) }?.let(::select)
+        }
     }
 
     companion object {

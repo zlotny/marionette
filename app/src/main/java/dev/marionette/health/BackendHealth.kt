@@ -69,6 +69,12 @@ class HealthMonitor(context: Context, private val settings: SettingsStore, turns
         }
         settings.settings.map { it.backend }.distinctUntilChanged().drop(1).onEach { check() }.launchIn(scope)
         turns.map { it.lastOrNull() }
+            .filter { it?.status == TurnStatus.ANSWERED && _backend.value != BackendHealth.Ok }
+            .map { it?.id }
+            .distinctUntilChanged()
+            .onEach { check() }
+            .launchIn(scope)
+        turns.map { it.lastOrNull() }
             .filter { it?.status == TurnStatus.FAILED }
             .map { it?.id }
             .distinctUntilChanged()

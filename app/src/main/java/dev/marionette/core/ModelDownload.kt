@@ -89,6 +89,18 @@ class ModelDownload(
     private suspend fun fetch(folder: File, file: ModelFile, target: File, total: (Long) -> Long) {
         val part = File(folder, "${file.name}.part")
         if (part.length() > file.size) part.delete()
+        if (part.length() < file.size) download(file, part, total)
+        if (part.length() != file.size) throw IOException("${file.name} is ${part.length()} bytes, expected ${file.size}")
+        file.sha256?.let { expected ->
+            if (sha256(part) != expected) {
+                part.delete()
+                throw IOException("${file.name} checksum mismatch")
+            }
+        }
+        if (!part.renameTo(target)) throw IOException("Cannot save ${file.name}")
+    }
+
+    private suspend fun download(file: ModelFile, part: File, total: (Long) -> Long) {
         val request = Request.Builder().url(file.url)
             .apply { if (part.length() > 0) header("Range", "bytes=${part.length()}-") }
             .build()
@@ -113,14 +125,6 @@ class ModelDownload(
                 }
             }
         }
-        if (part.length() != file.size) throw IOException("${file.name} is ${part.length()} bytes, expected ${file.size}")
-        file.sha256?.let { expected ->
-            if (sha256(part) != expected) {
-                part.delete()
-                throw IOException("${file.name} checksum mismatch")
-            }
-        }
-        if (!part.renameTo(target)) throw IOException("Cannot save ${file.name}")
     }
 
     private fun sha256(file: File): String {

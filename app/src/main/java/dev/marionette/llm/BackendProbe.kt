@@ -1,7 +1,5 @@
 package dev.marionette.llm
 
-import dev.marionette.core.parseObject
-import dev.marionette.core.string
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -38,7 +36,6 @@ object BackendProbe {
         )
         val call = reply.toolCalls.firstOrNull { it.name == "ping" }
         when {
-            call != null && parseObject(call.arguments).string("token") == NONCE -> ProbeResult.Passed(System.currentTimeMillis() - started)
             call != null -> ProbeResult.Passed(System.currentTimeMillis() - started)
             else -> ProbeResult.NoToolCall(reply.text)
         }

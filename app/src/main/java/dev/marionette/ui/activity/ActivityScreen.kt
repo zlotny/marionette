@@ -1,5 +1,17 @@
 package dev.marionette.ui.activity
 
+import java.time.format.FormatStyle
+import java.time.format.DateTimeFormatter
+import java.time.ZoneId
+import java.time.LocalDate
+import java.time.Instant
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import dev.marionette.tools.ScheduledActions
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,10 +67,13 @@ import dev.marionette.ui.components.SettingsScaffold
 import kotlinx.coroutines.launch
 
 @Composable
-fun ActivityScreen(onBack: () -> Unit) {
+fun ActivityScreen(onBack: () -> Unit, onOpenScheduled: () -> Unit) {
     val log = MarionetteApp.graph.actionLog
     val entries by log.entries.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val scheduled by produceState(0) { value = withContext(Dispatchers.IO) { ScheduledActions.all(context).size } }
+    val days = remember(entries) { entries.groupBy { Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault()).toLocalDate() }.toList() }
     SettingsScaffold(
         title = stringResource(R.string.activity_title),
         onBack = onBack,
@@ -71,6 +86,15 @@ fun ActivityScreen(onBack: () -> Unit) {
             }
         },
     ) {
+        item(key = "scheduled", contentType = "scheduled") {
+            SegmentedListItem(
+                onClick = onOpenScheduled,
+                shapes = ListItemDefaults.segmentedShapes(0, 1),
+                colors = ListItemDefaults.segmentedColors(),
+                leadingContent = { SettingsIcon(Icons.Rounded.Schedule) },
+                supportingContent = { Text(pluralStringResource(R.plurals.scheduled_count, scheduled, scheduled)) },
+            ) { Text(stringResource(R.string.scheduled_title)) }
+        }
         if (entries.isEmpty()) {
             item {
                 Column(
@@ -88,8 +112,18 @@ fun ActivityScreen(onBack: () -> Unit) {
                 }
             }
         } else {
-            itemsIndexed(entries, key = { _, entry -> "${entry.timestamp}-${entry.tool}" }, contentType = { _, _ -> "entry" }) { index, entry ->
-                Box(Modifier.animateItem()) { EntryRow(entry, index, entries.size) }
+            days.forEach { (day, dayEntries) ->
+                item(key = "day-$day", contentType = "day") {
+                    Text(
+                        dayLabel(day),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.animateItem().padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+                itemsIndexed(dayEntries, key = { _, entry -> "${entry.timestamp}-${entry.tool}" }, contentType = { _, _ -> "entry" }) { index, entry ->
+                    Box(Modifier.animateItem()) { EntryRow(entry, index, dayEntries.size) }
+                }
             }
         }
     }
@@ -105,7 +139,7 @@ private fun EntryRow(entry: ActionEntry, index: Int, count: Int) {
     val outcome = remember(result) { ActionText.outcome(result) }
     val summary = remember(entry.tool, args) { MarionetteApp.graph.registry[entry.tool]?.summary(args)?.takeIf { it.isNotBlank() } }
     val label = stringResource(presentation.label)
-    val failed = outcome != Outcome.DONE && outcome != Outcome.WAITING_UNLOCK
+    val failed = outcome != Outcome.DONE && outcome != Outcome.WAITING_UNLOCK && outcome != Outcome.DECLINED
     SegmentedListItem(
         onClick = { expanded = !expanded },
         shapes = ListItemDefaults.segmentedShapes(index, count),
@@ -134,8 +168,9 @@ private fun EntryRow(entry: ActionEntry, index: Int, count: Int) {
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    DateUtils.getRelativeTimeSpanString(entry.timestamp).toString(),
-                    style = MaterialTheme.typography.labelSmall,
+                    DateUtils.formatDateTime(LocalContext.current, entry.timestamp, DateUtils.FORMAT_SHOW_TIME),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 val turn by animateFloatAsState(if (expanded) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "chevron")
                 Icon(
@@ -192,3 +227,13 @@ private val Outcome.text: Int
         Outcome.NO_APP -> R.string.activity_outcome_no_app
         Outcome.FAILED -> R.string.activity_outcome_failed
     }
+
+@Composable
+private fun dayLabel(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when (day) {
+        today -> stringResource(R.string.day_today)
+        today.minusDays(1) -> stringResource(R.string.day_yesterday)
+        else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
+    }
+}
