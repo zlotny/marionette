@@ -15,7 +15,8 @@ import java.net.UnknownHostException
 class ToolRegistry(val tools: List<Tool>) {
     private val byName = tools.associateBy { it.name }
 
-    fun specs(disabled: Set<String> = emptySet()): List<ToolSpec> = tools.filter { it.name !in disabled }.map { it.spec() }
+    fun specs(disabled: Set<String> = emptySet(), typed: Boolean = false): List<ToolSpec> =
+        tools.filter { it.name !in disabled && (typed || !it.textOnly) }.map { it.spec() }
 
     operator fun get(name: String): Tool? = byName[name]
 

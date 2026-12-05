@@ -1,9 +1,12 @@
 package dev.marionette.screen
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.KeyEvent
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -32,6 +35,17 @@ class MarionetteAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         Logger.i("Accessibility service connected")
+        filterKeys(keyFilter != null)
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = keyFilter?.invoke(event) == true
+
+    private fun filterKeys(on: Boolean) {
+        val info = serviceInfo ?: return
+        val flags = if (on) info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS else info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+        if (flags == info.flags) return
+        info.flags = flags
+        runCatching { serviceInfo = info }.onFailure { Logger.w("Key filter toggle failed", it) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -123,7 +137,7 @@ class MarionetteAccessibilityService : AccessibilityService() {
     }
 
     fun submit(node: AccessibilityNodeInfo): Boolean =
-        node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
 
     fun scroll(node: AccessibilityNodeInfo?, forward: Boolean): Boolean {
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
@@ -146,6 +160,13 @@ class MarionetteAccessibilityService : AccessibilityService() {
             val me = ComponentName(context, MarionetteAccessibilityService::class.java)
             return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
         }
+
+        @Volatile
+        var keyFilter: ((KeyEvent) -> Boolean)? = null
+            set(value) {
+                field = value
+                instance?.let { service -> service.mainExecutor.execute { service.filterKeys(value != null) } }
+            }
 
         @Volatile
         private var lockedAt = 0L

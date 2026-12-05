@@ -3,6 +3,19 @@ package dev.marionette.ui.home
 import dev.marionette.MarionetteApp
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.MediaStore
+import android.util.Size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,6 +23,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import dev.marionette.ui.withTap
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,13 +124,20 @@ fun rememberAttacher(): (AttachKind) -> Unit {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AttachSheet(onPick: (AttachKind) -> Unit, onDismiss: () -> Unit) {
+fun AttachSheet(onPick: (AttachKind) -> Unit, onDismiss: () -> Unit, onRecent: () -> Unit = {}) {
+    val context = LocalContext.current
     val pick = { kind: AttachKind ->
-        onDismiss()
         onPick(kind)
+        onDismiss()
+    }
+    val recent = { uri: Uri ->
+        onRecent()
+        MarionetteApp.graph.scope.launch { Attachments.add(AttachmentReader.read(context, uri, "image/jpeg")) }
+        onDismiss()
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+            RecentPhotos(onPick = recent)
             Option(Icons.Rounded.PhotoCamera, R.string.attach_camera) { pick(AttachKind.CAMERA) }
             Option(Icons.Rounded.PhotoLibrary, R.string.attach_gallery) { pick(AttachKind.GALLERY) }
             Option(Icons.Rounded.Description, R.string.attach_file) { pick(AttachKind.FILE) }
@@ -122,23 +148,68 @@ fun AttachSheet(onPick: (AttachKind) -> Unit, onDismiss: () -> Unit) {
     }
 }
 
+private class RecentPhoto(val uri: Uri, val thumbnail: ImageBitmap)
+
+@Composable
+private fun RecentPhotos(onPick: (Uri) -> Unit) {
+    val context = LocalContext.current
+    val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+    if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) return
+    val photos by produceState(emptyList<RecentPhoto>()) { value = withContext(Dispatchers.IO) { recentPhotos(context) } }
+    AnimatedVisibility(photos.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut()) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) {
+        items(photos, key = { it.uri.toString() }) { photo ->
+            Image(
+                photo.thumbnail,
+                contentDescription = stringResource(R.string.attach_recent_photo),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(RECENT_SIZE).clip(RoundedCornerShape(16.dp)).clickable(onClick = withTap { onPick(photo.uri) }),
+            )
+        }
+    }
+    }
+}
+
+private fun recentPhotos(context: Context): List<RecentPhoto> {
+    val ids = runCatching {
+        context.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Images.Media._ID),
+            null, null,
+            "${MediaStore.Images.Media.DATE_ADDED} DESC",
+        )?.use { cursor -> buildList { while (cursor.moveToNext() && size < RECENT_COUNT) add(cursor.getLong(0)) } }
+    }.getOrNull().orEmpty()
+    return ids.mapNotNull { id ->
+        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+        runCatching { RecentPhoto(uri, context.contentResolver.loadThumbnail(uri, Size(THUMB_PX, THUMB_PX), null).asImageBitmap()) }.getOrNull()
+    }
+}
+
+private val RECENT_SIZE = 88.dp
+private const val RECENT_COUNT = 12
+private const val THUMB_PX = 256
+
 @Composable
 private fun Option(icon: ImageVector, label: Int, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(label)) },
         leadingContent = { Icon(icon, null, tint = MaterialTheme.colorScheme.primary) },
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = withTap(action = onClick)),
     )
 }
 
 @Composable
 fun PendingAttachments(modifier: Modifier = Modifier) {
     val items by Attachments.pending.collectAsStateWithLifecycle()
-    if (items.isEmpty()) return
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { item ->
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+    AnimatedVisibility(items.isNotEmpty(), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items, key = { it.id }) { item ->
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.animateItem()) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
                     val thumb = item.thumbnail
                     if (item.type == AttachmentType.IMAGE && thumb != null) {
@@ -147,10 +218,11 @@ fun PendingAttachments(modifier: Modifier = Modifier) {
                         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Description, null, tint = MaterialTheme.colorScheme.primary) }
                     }
                     Text(item.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp).padding(start = 8.dp))
-                    IconButton(onClick = { Attachments.remove(item.id) }) { Icon(Icons.Rounded.Close, stringResource(R.string.attach_remove), Modifier.size(18.dp)) }
+                    IconButton(onClick = withTap { Attachments.remove(item.id) }) { Icon(Icons.Rounded.Close, stringResource(R.string.attach_remove), Modifier.size(18.dp)) }
                 }
             }
         }
+    }
     }
 }
 

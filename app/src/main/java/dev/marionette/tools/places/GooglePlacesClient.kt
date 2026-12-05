@@ -42,7 +42,7 @@ class GooglePlacesClient(private val apiKey: String, private val client: OkHttpC
                 .url("https://places.googleapis.com/v1/places:searchText")
                 .header("X-Goog-Api-Key", apiKey)
                 .header("X-Goog-FieldMask", FIELD_MASK)
-                .post(AppJson.encodeToString(JsonObject.serializer(), body).toRequestBody("application/json".toMediaType()))
+                .post(AppJson.encodeToString(JsonObject.serializer(), body).toRequestBody(Http.JSON))
                 .build()
             client.newCall(request).await().use { response ->
                 if (!response.isSuccessful) throw IOException("Places HTTP ${response.code}")

@@ -33,7 +33,6 @@ import dev.marionette.ui.components.rememberMicEnergy
 import dev.marionette.ui.theme.Brand
 import kotlin.math.min
 
-private const val CALM_FRAME_NANOS = 33_000_000L
 
 private const val SHADER = """
 uniform float2 origin;
@@ -87,7 +86,7 @@ fun EdgeGlow(mode: OrbMode, tint: Color?, cornerRadius: Dp, margin: Dp, modifier
         while (true) {
             withFrameNanos { now ->
                 val dt = now - last
-                if (dt >= if (motion.calm) CALM_FRAME_NANOS else 0L) {
+                if (dt >= motion.minFrameNanos) {
                     time.floatValue += min(dt, 50_000_000L) / 1e9f
                     last = now
                 }

@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -31,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.marionette.MarionetteApp
 import dev.marionette.R
+import dev.marionette.ui.openUrl
+import androidx.compose.ui.platform.LocalContext
 import dev.marionette.settings.AppSettings
 import dev.marionette.settings.Credential
 import dev.marionette.settings.SttEngine
@@ -89,7 +90,7 @@ private fun mask(key: String): String = "••••" + key.takeLast(4)
 private fun CredentialDialog(credential: Credential, saved: String, onDismiss: () -> Unit) {
     var value by remember { mutableStateOf(saved) }
     var visible by remember { mutableStateOf(false) }
-    val uri = LocalUriHandler.current
+    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(credential.title) },
@@ -110,7 +111,7 @@ private fun CredentialDialog(credential: Credential, saved: String, onDismiss: (
                     modifier = Modifier.fillMaxWidth(),
                 )
                 credential.keyUrl?.let { url ->
-                    TextButton(onClick = { uri.openUri(url) }) { Text(stringResource(R.string.backend_get_key)) }
+                    TextButton(onClick = { context.openUrl(url) }) { Text(stringResource(R.string.backend_get_key)) }
                 }
                 Text(
                     stringResource(R.string.credentials_stored),

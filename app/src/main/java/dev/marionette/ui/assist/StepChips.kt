@@ -76,7 +76,7 @@ private fun StepChip(step: ToolStep, motion: Motion) {
                 Icon(presentation.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    listOf(stringResource(presentation.label), step.summary).filter { it.isNotBlank() }.joinToString(" · "),
+                    listOf(ToolPresentations.label(step.tool), step.summary).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

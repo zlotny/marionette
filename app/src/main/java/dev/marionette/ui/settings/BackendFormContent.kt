@@ -1,5 +1,16 @@
 package dev.marionette.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.foundation.layout.RowScope
 import android.content.ClipData
@@ -51,7 +62,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -61,10 +71,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.marionette.MarionetteApp
 import dev.marionette.R
+import dev.marionette.ui.openUrl
+import dev.marionette.ui.copyText
 import dev.marionette.settings.ConversationIdle
 import dev.marionette.ui.components.SliderRow
 import kotlin.math.roundToInt
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -119,8 +130,8 @@ fun ProviderPicker(selected: Provider, onSelect: (Provider) -> Unit, modifier: M
         Surface(
             onClick = { onSelect(Provider.OPENCLAW) },
             shape = RoundedCornerShape(28.dp),
-            color = if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-            border = if (chosen) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+            color = animateColorAsState(if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer, label = "providerFill").value,
+            border = BorderStroke(2.dp, animateColorAsState(if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent, label = "providerBorder").value),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
@@ -173,7 +184,11 @@ fun ProviderPicker(selected: Provider, onSelect: (Provider) -> Unit, modifier: M
 @Composable
 fun BackendSetup(form: BackendForm, actions: BackendActions, modifier: Modifier = Modifier, compact: Boolean = false) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (form.isGateway) GatewaySetup(form, actions, compact) else ApiSetup(form, actions, compact)
+        AnimatedContent(form.isGateway, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "setup") { gateway ->
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (gateway) GatewaySetup(form, actions, compact) else ApiSetup(form, actions, compact)
+            }
+        }
     }
 }
 
@@ -192,7 +207,8 @@ private fun MoreOptions(compact: Boolean, content: @Composable () -> Unit) {
     ) {
         Text(stringResource(R.string.backend_more_options))
         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-        Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(ButtonDefaults.IconSize))
+        val turn by animateFloatAsState(if (open) 180f else 0f, label = "more")
+        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(ButtonDefaults.IconSize).graphicsLayer { rotationZ = turn })
     }
     AnimatedVisibility(open) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
@@ -204,8 +220,8 @@ private fun MoreOptions(compact: Boolean, content: @Composable () -> Unit) {
 private fun ApiSetup(form: BackendForm, actions: BackendActions, compact: Boolean) {
     Text(stringResource(providerHint(form.provider)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     form.provider.keyUrl?.let { url ->
-        val uri = LocalUriHandler.current
-        OutlinedButton(onClick = { uri.openUri(url) }) { Text(stringResource(R.string.backend_get_key)) }
+        val context = LocalContext.current
+        OutlinedButton(onClick = { context.openUrl(url) }) { Text(stringResource(R.string.backend_get_key)) }
     }
     if (form.provider.baseUrlEditable) {
         OutlinedTextField(
@@ -239,13 +255,15 @@ private fun ApiSetup(form: BackendForm, actions: BackendActions, compact: Boolea
                 else -> null
             },
             trailingIcon = {
-                if (form.loadingModels) {
+                Crossfade(form.loadingModels, label = "models") { loading ->
+                if (loading) {
                     LoadingIndicator(Modifier.size(24.dp))
                 } else {
                     IconButton(onClick = {
                         actions.onLoadModels()
                         expanded = true
                     }) { Icon(Icons.Rounded.Refresh, stringResource(R.string.backend_load_models)) }
+                }
                 }
             },
             modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable),
@@ -285,7 +303,7 @@ private fun GatewaySetup(form: BackendForm, actions: BackendActions, compact: Bo
         keyboardActions = KeyboardActions(onGo = { actions.onCheckGateway() }),
         modifier = Modifier.fillMaxWidth(),
     )
-    if (form.showSecret) {
+    AnimatedVisibility(form.showSecret, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         SecretInput(
             value = form.apiKey,
             onValue = actions.onApiKey,
@@ -302,12 +320,16 @@ private fun GatewaySetup(form: BackendForm, actions: BackendActions, compact: Bo
             enabled = form.gatewayUrl.isNotBlank() && !form.checking,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            if (form.checking) {
-                LoadingIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
-                Spacer(Modifier.size(8.dp))
-                Text(stringResource(R.string.gateway_connecting))
-            } else {
-                Text(stringResource(if (form.gateway == null) R.string.gateway_connect else R.string.gateway_check_again))
+            AnimatedContent(form.checking, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "connect") { checking ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (checking) {
+                        LoadingIndicator(Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.gateway_connecting))
+                    } else {
+                        Text(stringResource(if (form.gateway == null) R.string.gateway_connect else R.string.gateway_check_again))
+                    }
+                }
             }
         }
         return
@@ -440,12 +462,16 @@ internal fun LiveProgressSection(form: BackendForm, actions: BackendActions) {
 @Composable
 internal fun TestSection(form: BackendForm, actions: BackendActions, primary: Boolean = true) {
     val label: @Composable RowScope.() -> Unit = {
-        if (form.testing) {
-            LoadingIndicator(Modifier.size(24.dp), color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)
-            Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.backend_testing))
-        } else {
-            Text(stringResource(R.string.backend_test))
+        AnimatedContent(form.testing, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "test") { testing ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (testing) {
+                    LoadingIndicator(Modifier.size(24.dp), color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)
+                    Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.backend_testing))
+                } else {
+                    Text(stringResource(R.string.backend_test))
+                }
+            }
         }
     }
     if (primary) {
@@ -453,8 +479,10 @@ internal fun TestSection(form: BackendForm, actions: BackendActions, primary: Bo
     } else {
         FilledTonalButton(onClick = actions.onTest, enabled = form.canTest && !form.testing, modifier = Modifier.fillMaxWidth(), content = label)
     }
-    AnimatedVisibility(form.probe != null) {
-        form.probe?.let { ProbeCard(it) }
+    var shownProbe by remember { mutableStateOf(form.probe) }
+    if (form.probe != null) shownProbe = form.probe
+    AnimatedVisibility(form.probe != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+        shownProbe?.let { Crossfade(it, label = "probe") { probe -> ProbeCard(probe) } }
     }
 }
 
@@ -479,7 +507,7 @@ private fun SecretInput(
         keyboardActions = KeyboardActions(onGo = { onGo() }),
         trailingIcon = {
             IconButton(onClick = { visible = !visible }) {
-                Icon(if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, stringResource(if (visible) R.string.action_hide_secret else R.string.action_show_secret))
+                Crossfade(visible, label = "secret") { on -> Icon(if (on) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, stringResource(if (on) R.string.action_hide_secret else R.string.action_show_secret)) }
             }
         },
         modifier = Modifier.fillMaxWidth(),
@@ -530,7 +558,7 @@ internal fun CommandBox(command: String, monospace: Boolean = true) {
                 modifier = Modifier.padding(end = 8.dp),
             )
             TextButton(modifier = Modifier.align(Alignment.End), onClick = {
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("command", command))
+                context.copyText(command)
             }) {
                 Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
                 Spacer(Modifier.size(6.dp))

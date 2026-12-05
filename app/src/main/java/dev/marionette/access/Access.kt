@@ -155,12 +155,6 @@ enum class Access(
 
         fun relevant(context: Context, settings: AppSettings): List<Access> = entries.filter { it.isRelevant(context, settings) }
 
-        fun missingEssentials(context: Context, settings: AppSettings): List<Access> =
-            relevant(context, settings).filter { it.essential && !it.isGranted(context) }
-
-        fun blocking(tool: String, context: Context, settings: AppSettings): List<Access> =
-            relevant(context, settings).filter { tool in it.tools && !it.isGranted(context) }
-
         private fun granted(context: Context, permission: String) =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }

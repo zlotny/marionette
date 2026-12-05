@@ -15,6 +15,8 @@ import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Attachment
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
@@ -40,7 +42,21 @@ import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.TimerOff
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import dev.marionette.R
 
 data class ToolPresentation(
@@ -52,6 +68,19 @@ data class ToolPresentation(
 
 object ToolPresentations {
     private val map = mapOf(
+        "skills_read" to ToolPresentation(Icons.Rounded.AutoAwesome, R.string.tool_skill),
+        "skill_workshop" to ToolPresentation(Icons.Rounded.School, R.string.tool_learn_skill),
+        "read" to ToolPresentation(Icons.Rounded.Description, R.string.tool_read_file),
+        "ls" to ToolPresentation(Icons.Rounded.FolderOpen, R.string.tool_list_files),
+        "exec" to ToolPresentation(Icons.Rounded.Terminal, R.string.tool_exec),
+        "process" to ToolPresentation(Icons.Rounded.Terminal, R.string.tool_exec),
+        "edit" to ToolPresentation(Icons.Rounded.Edit, R.string.tool_edit_file),
+        "write" to ToolPresentation(Icons.Rounded.Edit, R.string.tool_edit_file),
+        "sessions_history" to ToolPresentation(Icons.Rounded.History, R.string.tool_history),
+        "sessions_list" to ToolPresentation(Icons.Rounded.History, R.string.tool_history),
+        "sessions_search" to ToolPresentation(Icons.Rounded.History, R.string.tool_history),
+        "memory_search" to ToolPresentation(Icons.Rounded.Psychology, R.string.tool_memory),
+        "memory_get" to ToolPresentation(Icons.Rounded.Psychology, R.string.tool_memory),
         "web_search" to ToolPresentation(Icons.Rounded.Search, R.string.tool_web_search),
         "web_fetch" to ToolPresentation(Icons.Rounded.Language, R.string.tool_web_fetch),
         "find_places" to ToolPresentation(Icons.Rounded.Place, R.string.tool_find_places, R.string.tool_find_places_desc, R.string.activity_find_places),
@@ -75,6 +104,16 @@ object ToolPresentations {
         "list_apps" to ToolPresentation(Icons.Rounded.Apps, R.string.tool_list_apps, R.string.tool_list_apps_desc, R.string.activity_list_apps),
         "open_url" to ToolPresentation(Icons.Rounded.Link, R.string.tool_open_url, R.string.tool_open_url_desc, R.string.activity_open_url),
         "show_in_chat" to ToolPresentation(Icons.Rounded.Attachment, R.string.tool_show_in_chat, R.string.tool_show_in_chat_desc, R.string.activity_show_in_chat),
+        "ask_user" to ToolPresentation(Icons.Rounded.Quiz, R.string.tool_ask_user, R.string.tool_ask_user_desc, R.string.activity_ask_user),
+        "draft_message" to ToolPresentation(Icons.Rounded.EditNote, R.string.tool_draft_message, R.string.tool_draft_message_desc),
+        "show_places" to ToolPresentation(Icons.Rounded.Place, R.string.tool_show_places, R.string.tool_show_places_desc),
+        "show_steps" to ToolPresentation(Icons.Rounded.FormatListNumbered, R.string.tool_show_steps, R.string.tool_show_steps_desc),
+        "show_recipe" to ToolPresentation(Icons.Rounded.Restaurant, R.string.tool_show_recipe, R.string.tool_show_recipe_desc),
+        "show_checklist" to ToolPresentation(Icons.Rounded.Checklist, R.string.tool_show_checklist, R.string.tool_show_checklist_desc),
+        "show_quiz" to ToolPresentation(Icons.Rounded.School, R.string.tool_show_quiz, R.string.tool_show_quiz_desc),
+        "show_translation" to ToolPresentation(Icons.Rounded.Translate, R.string.tool_show_translation, R.string.tool_show_translation_desc),
+        "show_links" to ToolPresentation(Icons.Rounded.Language, R.string.tool_show_links, R.string.tool_show_links_desc),
+        "suggest_replies" to ToolPresentation(Icons.Rounded.Bolt, R.string.tool_suggest_replies, R.string.tool_suggest_replies_desc, R.string.activity_suggest_replies),
         "share_text" to ToolPresentation(Icons.Rounded.Share, R.string.tool_share_text, R.string.tool_share_text_desc, R.string.activity_share_text),
         "open_settings" to ToolPresentation(Icons.Rounded.Settings, R.string.tool_open_settings, R.string.tool_open_settings_desc, R.string.activity_open_settings),
         "notification_action" to ToolPresentation(Icons.Rounded.Notifications, R.string.tool_notification_action, R.string.tool_notification_action_desc, R.string.activity_notification_action),
@@ -99,4 +138,7 @@ object ToolPresentations {
     )
 
     fun of(tool: String): ToolPresentation = map[tool] ?: ToolPresentation(Icons.Rounded.Build, R.string.tool_generic)
+
+    @Composable
+    fun label(tool: String): String = map[tool]?.let { stringResource(it.label) } ?: tool.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }

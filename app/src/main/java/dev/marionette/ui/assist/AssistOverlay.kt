@@ -1,5 +1,9 @@
 package dev.marionette.ui.assist
 
+import dev.marionette.ui.Haptic
+import dev.marionette.ui.withTap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import dev.marionette.ui.OpenTarget
 import dev.marionette.ui.MainActivity
 import dev.marionette.ui.AppRequests
@@ -13,6 +17,8 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -120,6 +126,8 @@ import dev.marionette.voice.VoiceBus
 import dev.marionette.voice.VoicePhase
 import dev.marionette.voice.VoiceService
 import dev.marionette.voice.idle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -142,7 +150,7 @@ private const val DRAG_FLING_VELOCITY = 1_800f
 fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> Unit, followUp: Boolean = false) {
     val graph = MarionetteApp.graph
     val motion = LocalMotion.current
-    val voice by VoiceBus.status.collectAsStateWithLifecycle()
+    val voice by remember { VoiceBus.status.map { it.copy(partial = "") }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember { VoiceBus.status.value.copy(partial = "") })
     val turns by graph.conversation.turns.collectAsStateWithLifecycle()
     val confirmation by graph.confirmations.pending.collectAsStateWithLifecycle()
     val turn = turns.lastOrNull()?.takeIf { it.id > sinceTurnId }
@@ -269,13 +277,14 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                         },
                     ),
             ) {
-                if (!closing) EdgeGlow(mode, glowTint, cornerRadius = 28.dp, margin = GLOW_MARGIN, modifier = Modifier.matchParentSize())
+                val glowAlpha by animateFloatAsState(if (closing) 0f else 1f, tween(160), label = "glow")
+                if (glowAlpha > 0f) EdgeGlow(mode, glowTint, cornerRadius = 28.dp, margin = GLOW_MARGIN, modifier = Modifier.matchParentSize().graphicsLayer { alpha = glowAlpha })
                 Surface(
                     shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth().padding(GLOW_MARGIN),
                 ) {
-                    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(verticalAlignment = Alignment.Top) {
                             VoiceBars(
                                 mode,
@@ -293,14 +302,25 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                val request = confirmation
+                                val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                                val quick = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                                AnimatedContent(
+                                    confirmation,
+                                    contentKey = { it?.id },
+                                    transitionSpec = { fadeIn(effects) togetherWith fadeOut(quick) using SizeTransform(clip = false) },
+                                    label = "header",
+                                ) { request ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 if (request != null) {
                                     Text(stringResource(R.string.confirm_say_yes_no), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                     Text(request.prompt, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
                                 } else {
-                                    val transcript = transcriptOf(voice.phase, voice.partial, turn?.input)
+                                    val partial by remember { VoiceBus.status.map { it.partial }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember { VoiceBus.status.value.partial })
+                                    val transcript = transcriptOf(voice.phase, partial, turn?.input)
                                     val answered = reply.isNotBlank() && mode != OrbMode.LISTENING
-                                    if (!answered) PhaseLabel(mode, idleHint = turn == null, big = transcript.isBlank(), motion = motion)
+                                    AnimatedVisibility(!answered, enter = fadeIn(effects) + expandVertically(), exit = fadeOut(quick) + shrinkVertically()) {
+                                        PhaseLabel(mode, idleHint = turn == null, big = transcript.isBlank(), motion = motion)
+                                    }
                                     if (transcript.isNotBlank()) {
                                         TranscriptText(
                                             transcript,
@@ -314,6 +334,8 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                                             shimmer = rememberShimmerSweep(mode == OrbMode.TRANSCRIBING),
                                         )
                                     }
+                                }
+                                }
                                 }
                             }
                             FilledTonalIconButton(
@@ -371,7 +393,10 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                                     )
                                 }
                             }
-                            confirmation?.let { request ->
+                            var lastRequest by remember { mutableStateOf(confirmation) }
+                            if (confirmation != null) lastRequest = confirmation
+                            AnimatedVisibility(confirmation != null, enter = fadeIn() + scaleIn(initialScale = 0.9f) + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                                val request = lastRequest ?: return@AnimatedVisibility
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     OutlinedButton(
                                         onClick = {
@@ -391,10 +416,11 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                                     ) { Text(stringResource(R.string.confirm_yes), style = MaterialTheme.typography.titleMedium) }
                                 }
                             }
-                            if (askFalse) {
+                            AnimatedVisibility(askFalse, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                              Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(stringResource(R.string.overlay_false_wake_confirm), style = MaterialTheme.typography.bodyLarge)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    OutlinedButton(onClick = { askFalse = false }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.confirm_no)) }
+                                    OutlinedButton(onClick = withTap { askFalse = false }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.confirm_no)) }
                                     Spacer(Modifier.weight(0.6f))
                                     Button(
                                         onClick = {
@@ -404,32 +430,52 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                                         modifier = Modifier.weight(1f),
                                     ) { Text(stringResource(R.string.confirm_yes)) }
                                 }
+                              }
                             }
                         }
-                        if (!askFalse && confirmation == null) {
+                        AnimatedVisibility(!askFalse && confirmation == null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                             Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (fromWake) {
-                                    TextButton(onClick = { askFalse = true }) {
+                                    TextButton(onClick = withTap { askFalse = true }) {
                                         Icon(Icons.Rounded.Flag, null, Modifier.size(ButtonDefaults.IconSize))
                                         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                                         Text(stringResource(R.string.overlay_false_wake), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                if (reply.isNotBlank() && tools.isNotEmpty()) {
+                                AnimatedVisibility(reply.isNotBlank() && tools.isNotEmpty(), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
                                     AssistChip(
-                                        onClick = { openApp(OpenTarget.ACTIVITY) },
+                                        onClick = withTap { openApp(OpenTarget.ACTIVITY) },
                                         label = { Text(pluralStringResource(R.plurals.overlay_actions, tools.size, tools.size)) },
                                         leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(AssistChipDefaults.IconSize)) },
                                     )
                                 }
                                 Spacer(Modifier.weight(1f))
-                                IconButton(onClick = { openApp(OpenTarget.KEYBOARD) }, enabled = !closing) {
+                                AnimatedVisibility(voice.phase == VoicePhase.LISTENING || voice.phase.idle, enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
+                                    IconButton(
+                                        onClick = withTap {
+                                            if (voice.phase == VoicePhase.LISTENING) VoiceService.send(context, VoiceService.ACTION_HOLD_FOR_ATTACH)
+                                            openApp(OpenTarget.ATTACH)
+                                        },
+                                        enabled = !closing,
+                                    ) { Icon(Icons.Rounded.Add, stringResource(R.string.overlay_attach)) }
+                                }
+                                IconButton(onClick = withTap { openApp(OpenTarget.KEYBOARD) }, enabled = !closing) {
                                     Icon(Icons.Rounded.Keyboard, stringResource(R.string.overlay_keyboard))
                                 }
                                 SendNowButton(
                                     visible = voice.phase == VoicePhase.LISTENING && !closing,
                                     motion = motion,
-                                    onClick = { VoiceService.send(context, VoiceService.ACTION_SEND_NOW) },
+                                    onClick = withTap(Haptic.SEND) { VoiceService.send(context, VoiceService.ACTION_SEND_NOW) },
+                                )
+                                OverlayActionButton(
+                                    visible = voice.speaking && !closing,
+                                    motion = motion,
+                                    icon = Icons.AutoMirrored.Rounded.VolumeOff,
+                                    label = stringResource(R.string.overlay_silence),
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                                        VoiceService.send(context, VoiceService.ACTION_SILENCE)
+                                    },
                                 )
                             }
                         }
@@ -452,6 +498,22 @@ private fun SendNowButton(visible: Boolean, motion: Motion, onClick: () -> Unit)
             Icon(Icons.AutoMirrored.Rounded.Send, null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
             Text(stringResource(R.string.overlay_send_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun OverlayActionButton(visible: Boolean, motion: Motion, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (motion.reduced) EnterTransition.None else fadeIn(tween(150)) + scaleIn(initialScale = 0.8f),
+        exit = if (motion.reduced) ExitTransition.None else fadeOut(tween(120)) + scaleOut(targetScale = 0.8f),
+    ) {
+        Button(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 56.dp)) {
+            Icon(icon, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

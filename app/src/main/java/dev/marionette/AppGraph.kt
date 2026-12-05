@@ -4,6 +4,7 @@ import dev.marionette.core.UpdateCheck
 import android.content.Context
 import dev.marionette.agent.ActionLog
 import dev.marionette.agent.Agent
+import dev.marionette.agent.ChatNotices
 import dev.marionette.agent.ConfirmationBroker
 import dev.marionette.agent.Conversation
 import dev.marionette.agent.DeviceSnapshotProvider
@@ -15,6 +16,8 @@ import dev.marionette.audio.AudioRoute
 import dev.marionette.audio.AudioRoutes
 import dev.marionette.health.HealthMonitor
 import dev.marionette.launch.Launcher
+import dev.marionette.voice.stt.GeminiOnDevice
+import kotlinx.coroutines.launch
 import dev.marionette.llm.ModelPrices
 import dev.marionette.media.PlaybackHold
 import dev.marionette.settings.SettingsStore
@@ -34,7 +37,15 @@ class AppGraph(context: Context) {
     val audioRoutes = AudioRoutes(app, scope, File(app.filesDir, "audio-devices.json")).also { it.start() }
     val device = DeviceSnapshotProvider(app, { AudioRoute.ANDROID_AUTO_ID in audioRoutes.connected.value }, audioRoutes::describe) { playback.isHeld(it) }
     val launcher = Launcher(app) { device.isKeyguardShowing }
-    val conversation = Conversation(File(app.filesDir, "chats"), scope) { idle -> !settings.current.conversationExpired(idle) }
+    val conversation = Conversation(File(app.filesDir, "chats"), scope) { idle -> !settings.current.conversationExpired(idle) }.apply {
+        onFirstAnswer = { chat ->
+            scope.launch {
+                GeminiOnDevice.title(chat.turns.first().input, chat.turns.first().reply)?.let { title ->
+                    if (chats.value.firstOrNull { it.id == chat.id }?.title == Conversation.titleFrom(chat.turns.first().input)) rename(chat.id, title)
+                }
+            }
+        }
+    }
     val playback = PlaybackHold(app)
     val updates = UpdateCheck(app)
     val confirmations = ConfirmationBroker()
@@ -59,6 +70,7 @@ class AppGraph(context: Context) {
         conversation = conversation,
         unlockTip = UnlockTip(app, settings, scope),
         modelStats = modelStats,
+        notices = ChatNotices(app, settings),
     )
     val health = HealthMonitor(app, settings, conversation.turns, scope)
 }

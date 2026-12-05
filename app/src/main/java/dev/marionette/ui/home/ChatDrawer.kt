@@ -1,6 +1,7 @@
 package dev.marionette.ui.home
 
 import androidx.compose.ui.platform.LocalContext
+import dev.marionette.ui.withTap
 import android.text.format.DateUtils
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.key
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddComment
@@ -23,8 +26,49 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.animateBounds
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import dev.marionette.settings.TextSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -77,11 +121,17 @@ class ChatActions(
     val onArchive: (String, Boolean) -> Unit,
     val onDelete: (String) -> Unit,
     val onDeleteArchived: () -> Unit,
+    val onPin: (String, Boolean) -> Unit = { _, _ -> },
+    val onClear: (String) -> Unit = {},
     val onActivity: () -> Unit = {},
+    val onSettings: () -> Unit = {},
 )
 
+data class DrawerStyle(val actionsBottom: Boolean = true, val textSize: TextSize = TextSize.SMALL, val preview: Boolean = true)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions) {
+fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions, voiceFirst: Boolean = false, onSwap: () -> Unit = {}, style: DrawerStyle = DrawerStyle(), collapsed: Set<String> = emptySet(), onToggle: (String) -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     var archived by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Chat?>(null) }
@@ -90,81 +140,220 @@ fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions) {
     val haptics = LocalHapticFeedback.current
     val archivedCount = chats.count { it.archived }
     val visible = remember(chats, archived, query) { chats.filter { it.archived == archived && it.matches(query.trim()) } }
-    val sections = remember(visible) { sectionsOf(visible) }
+    val (pinned, unpinned) = remember(visible, archived) { if (archived) emptyList<Chat>() to visible else visible.partition { it.pinned } }
+    val (voiceChats, textChats) = remember(unpinned) { unpinned.partition { it.voice } }
+    val groups = listOf(ChatKind.TEXT to textChats, ChatKind.VOICE to voiceChats).let { if (voiceFirst) it.reversed() else it }
 
+    var menu by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         SearchBox(query, onQuery = { query = it }, Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp))
-        NavigationDrawerItem(
-            label = { Text(stringResource(R.string.chats_new)) },
-            icon = { Icon(Icons.Rounded.AddComment, null) },
-            selected = false,
-            onClick = actions.onNew,
-        )
-        NavigationDrawerItem(
-            label = { Text(stringResource(R.string.activity_title)) },
-            icon = { Icon(Icons.Rounded.History, null) },
-            selected = false,
-            onClick = actions.onActivity,
-        )
+        AnimatedVisibility(!style.actionsBottom, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+          Column {
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.chats_new)) },
+                icon = { Icon(Icons.Rounded.AddComment, null) },
+                selected = false,
+                onClick = withTap(action = actions.onNew),
+            )
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.activity_title)) },
+                icon = { Icon(Icons.Rounded.History, null) },
+                selected = false,
+                onClick = withTap(action = actions.onActivity),
+            )
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.settings_title)) },
+                icon = { Icon(Icons.Rounded.Settings, null) },
+                selected = false,
+                onClick = withTap(action = actions.onSettings),
+            )
+          }
+        }
         AnimatedVisibility(archivedCount > 0 || archived) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
                     selected = archived,
-                    onClick = { archived = !archived },
+                    onClick = withTap { archived = !archived },
                     label = { Text(stringResource(R.string.chats_archived_count, archivedCount)) },
                     leadingIcon = { Icon(Icons.Rounded.Archive, null) },
                 )
-                if (archived && archivedCount > 0) {
-                    TextButton(onClick = { deletingArchived = true }) { Text(stringResource(R.string.chats_delete_archived)) }
+                AnimatedVisibility(archived && archivedCount > 0, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+                    TextButton(onClick = withTap { deletingArchived = true }) { Text(stringResource(R.string.chats_delete_archived)) }
                 }
             }
         }
         AnimatedVisibility(visible.isEmpty(), enter = fadeIn(), exit = fadeOut()) {
+            val empty = when {
+                query.isNotBlank() -> Icons.Rounded.Search to R.string.chats_no_results
+                archived -> Icons.Rounded.Archive to R.string.chats_none_archived
+                else -> Icons.Rounded.ChatBubbleOutline to R.string.chats_empty
+            }
+            AnimatedContent(empty, transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.9f)) togetherWith fadeOut() }, label = "empty") { (icon, text) ->
             Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    if (query.isNotBlank()) Icons.Rounded.Search else if (archived) Icons.Rounded.Archive else Icons.Rounded.ChatBubbleOutline,
-                    null,
-                    Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.outline,
-                )
+                Icon(icon, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.outline)
                 Spacer(Modifier.size(12.dp))
                 Text(
-                    stringResource(
-                        when {
-                            query.isNotBlank() -> R.string.chats_no_results
-                            archived -> R.string.chats_none_archived
-                            else -> R.string.chats_empty
-                        },
-                    ),
+                    stringResource(text),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
             }
-        }
-        LazyColumn(Modifier.weight(1f)) {
-            sections.forEach { (section, items) ->
-                item(key = "section-$section", contentType = "section") {
-                    Text(
-                        stringResource(section.label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.animateItem().padding(start = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
-                    )
-                }
-                items(items, key = { it.id }, contentType = { "chat" }) { chat ->
-                    ChatItem(
-                        modifier = Modifier.animateItem(),
-                        chat = chat,
-                        selected = chat.id == currentId,
-                        onOpen = { actions.onOpen(chat.id) },
-                        onRename = { renaming = chat },
-                        onArchive = { actions.onArchive(chat.id, !chat.archived) },
-                        onDelete = { deleting = chat },
-                    )
-                }
             }
         }
+        val shown = buildList {
+            if (pinned.isNotEmpty()) add(ChatKind.FAVORITE to pinned.sortedByDescending { it.updated })
+            if (unpinned.isNotEmpty()) addAll(groups)
+        }
+        val openKinds = shown.filter { it.first.name !in collapsed }.map { it.first }
+        val openLists = openKinds.count { it != ChatKind.FAVORITE }
+        val firstGroup = groups.first().first
+        val spatial = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+        val rest by animateFloatAsState(if (openLists == 0 && shown.isNotEmpty()) 1f else 0f, spatial, label = "rest")
+        val sectionMotion = MaterialTheme.motionScheme.slowSpatialSpec<Rect>()
+        val swapTurn by animateFloatAsState(if (voiceFirst) 180f else 0f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "swap")
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LookaheadScope {
+        Column(Modifier.fillMaxSize()) {
+        shown.forEach { (kind, items) -> key(kind) {
+            val expanded = kind.name !in collapsed
+            val weight by animateFloatAsState(if (expanded) 1f else 0f, spatial, label = "section")
+            val grows = kind != ChatKind.FAVORITE && weight > MIN_WEIGHT
+            Column(
+                Modifier
+                    .then(if (grows) Modifier.weight(weight) else Modifier)
+                    .fillMaxWidth()
+                    .animateBounds(this@LookaheadScope, boundsTransform = { _, _ -> sectionMotion }),
+            ) {
+            KindHeader(kind, items.size, expanded = expanded, onToggle = { onToggle(kind.name) }, swap = if (kind == firstGroup) onSwap else null, swapTurn = swapTurn)
+            if (kind == ChatKind.FAVORITE) {
+                AnimatedVisibility(
+                    expanded,
+                    enter = expandVertically(MaterialTheme.motionScheme.slowSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.slowEffectsSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.slowSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                ) {
+                    LazyColumn(Modifier.heightIn(max = if (openLists > 0) FAVORITES_MAX_HEIGHT else Dp.Infinity)) {
+                        items(items, key = { "pin-" + it.id }, contentType = { "chat" }) { chat ->
+                            ChatItem(
+                                modifier = Modifier.animateItem(),
+                                style = style,
+                                chat = chat,
+                                selected = chat.id == currentId,
+                                kind = if (chat.voice) ChatKind.VOICE else ChatKind.TEXT,
+                                onOpen = { actions.onOpen(chat.id) },
+                                onPin = { actions.onPin(chat.id, false) },
+                                onRename = { renaming = chat },
+                                onArchive = { actions.onArchive(chat.id, !chat.archived) },
+                                onDelete = { deleting = chat },
+                            )
+                        }
+                    }
+                }
+            } else if (grows) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .graphicsLayer { alpha = weight.coerceIn(0f, 1f) },
+                ) {
+                    Crossfade(items.isEmpty(), label = "sectionEmpty") { empty ->
+                    when {
+                        empty -> Text(
+                            stringResource(kind.empty),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+                        )
+                        else -> {
+                            val state = rememberLazyListState()
+                            val newest = items.maxOfOrNull { it.updated }
+                            val sections = remember(items) { sectionsOf(items) }
+                            LaunchedEffect(newest) { state.scrollToItem(0) }
+                            LazyColumn(Modifier.fillMaxSize(), state = state) {
+                                sections.forEach { (section, list) ->
+                                    item(key = "section-$section", contentType = "section") {
+                                        Text(
+                                            stringResource(section.label),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.animateItem().padding(start = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
+                                        )
+                                    }
+                                    items(list, key = { it.id }, contentType = { "chat" }) { chat ->
+                                        ChatItem(
+                                            modifier = Modifier.animateItem(),
+                                            style = style,
+                                            chat = chat,
+                                            selected = chat.id == currentId,
+                                            onOpen = { actions.onOpen(chat.id) },
+                                            onPin = { actions.onPin(chat.id, true) },
+                                            onRename = { renaming = chat },
+                                            onArchive = { actions.onArchive(chat.id, !chat.archived) },
+                                            onDelete = { deleting = chat },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+            }
+            }
+        } }
+        if (shown.isEmpty() || rest > MIN_WEIGHT) Spacer(Modifier.weight(if (shown.isEmpty()) 1f else rest))
+        }
+        }
+        }
+        if (style.actionsBottom) {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilledTonalIconButton(
+                    onClick = withTap { menu = !menu },
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(56.dp),
+                ) {
+                    AnimatedContent(
+                        menu,
+                        transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.5f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.5f)) },
+                        label = "menuIcon",
+                    ) { on ->
+                        Icon(if (on) Icons.Rounded.Close else Icons.Rounded.Apps, stringResource(R.string.drawer_more))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                ExtendedFloatingActionButton(
+                    onClick = withTap(action = actions.onNew),
+                    icon = { Icon(Icons.Rounded.Add, null) },
+                    text = { Text(stringResource(R.string.chats_new)) },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                )
+            }
+        }
+    }
+    AnimatedVisibility(
+        menu && style.actionsBottom,
+        enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+        modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 12.dp, bottom = 80.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MenuAction(Icons.Rounded.Settings, stringResource(R.string.settings_title)) {
+                menu = false
+                actions.onSettings()
+            }
+            MenuAction(Icons.Rounded.History, stringResource(R.string.activity_title)) {
+                menu = false
+                actions.onActivity()
+            }
+        }
+    }
     }
 
     renaming?.let { chat ->
@@ -215,16 +404,24 @@ fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions) {
 @Composable
 private fun SearchBox(query: String, onQuery: (String) -> Unit, modifier: Modifier) {
     var searching by rememberSaveable { mutableStateOf(false) }
-    if (!searching && query.isEmpty()) {
-        Surface(onClick = { searching = true }, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.size(16.dp))
-                Text(stringResource(R.string.chats_search), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        return
+    Crossfade(searching || query.isNotEmpty(), modifier, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "search") { open ->
+        if (open) SearchField(query, onQuery, onClose = { searching = false }) else SearchPill(onOpen = { searching = true })
     }
+}
+
+@Composable
+private fun SearchPill(onOpen: () -> Unit) {
+    Surface(onClick = withTap(action = onOpen), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.size(16.dp))
+            Text(stringResource(R.string.chats_search), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     TextField(
@@ -233,9 +430,9 @@ private fun SearchBox(query: String, onQuery: (String) -> Unit, modifier: Modifi
         placeholder = { Text(stringResource(R.string.chats_search)) },
         leadingIcon = { Icon(Icons.Rounded.Search, null) },
         trailingIcon = {
-            IconButton(onClick = {
+            IconButton(onClick = withTap {
                 onQuery("")
-                searching = false
+                onClose()
             }) { Icon(Icons.Rounded.Close, stringResource(R.string.action_clear)) }
         },
         singleLine = true,
@@ -246,55 +443,100 @@ private fun SearchBox(query: String, onQuery: (String) -> Unit, modifier: Modifi
             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
-        modifier = modifier.focusRequester(focus),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus),
     )
 }
 
 @Composable
-private fun ChatItem(chat: Chat, selected: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier) {
+private fun MenuAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = withTap(action = onClick),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shadowElevation = 3.dp,
+    ) {
+        Row(Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(22.dp))
+            Spacer(Modifier.size(10.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun ChatItem(chat: Chat, selected: Boolean, onOpen: () -> Unit, onPin: () -> Unit, onRename: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit, modifier: Modifier = Modifier, style: DrawerStyle = DrawerStyle(), kind: ChatKind? = null) {
     var menu by remember { mutableStateOf(false) }
+    val pinLabel = stringResource(if (chat.pinned) R.string.chat_unpin else R.string.chat_pin)
     val renameLabel = stringResource(R.string.chat_rename)
     val archiveLabel = stringResource(if (chat.archived) R.string.chat_unarchive else R.string.chat_archive)
     val deleteLabel = stringResource(R.string.action_delete)
-    NavigationDrawerItem(
-        modifier = modifier.semantics {
+    val titleStyle = when (style.textSize) {
+        TextSize.SMALL -> MaterialTheme.typography.bodyMedium
+        TextSize.NORMAL -> MaterialTheme.typography.bodyLarge
+        TextSize.LARGE -> MaterialTheme.typography.titleMedium
+    }
+    val detailStyle = when (style.textSize) {
+        TextSize.SMALL -> MaterialTheme.typography.labelSmall
+        TextSize.NORMAL -> MaterialTheme.typography.bodySmall
+        TextSize.LARGE -> MaterialTheme.typography.bodyMedium
+    }
+    Surface(
+        onClick = withTap(action = onOpen),
+        shape = RoundedCornerShape(16.dp),
+        color = animateColorAsState(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "selected").value,
+        modifier = modifier.fillMaxWidth().semantics {
             customActions = listOf(
+                CustomAccessibilityAction(pinLabel) { onPin(); true },
                 CustomAccessibilityAction(renameLabel) { onRename(); true },
                 CustomAccessibilityAction(archiveLabel) { onArchive(); true },
                 CustomAccessibilityAction(deleteLabel) { onDelete(); true },
             )
         },
-        label = {
-            Column(Modifier.padding(vertical = 6.dp)) {
-                Text(
-                    chat.title.ifBlank { stringResource(R.string.chats_new) },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = if (style.textSize == TextSize.SMALL) 8.dp else 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    kind?.let {
+                        Icon(it.icon, stringResource(it.label), Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.size(6.dp))
+                    }
+                    Text(
+                        chat.title.ifBlank { stringResource(R.string.chats_new) },
+                        style = titleStyle,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 val context = LocalContext.current
                 val time = DateUtils.formatDateTime(context, chat.updated, if (DateUtils.isToday(chat.updated)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
-                val preview = chat.turns.lastOrNull { it.reply.isNotBlank() }?.reply?.lineSequence()?.firstOrNull()?.trim().orEmpty()
+                val preview = if (style.preview) chat.turns.lastOrNull { it.reply.isNotBlank() }?.reply?.lineSequence()?.firstOrNull()?.trim().orEmpty() else ""
                 Text(
                     listOf(time, preview).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = detailStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        },
-        selected = selected,
-        onClick = onOpen,
-        badge = {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.chat_options)) }
+                IconButton(onClick = withTap { menu = true }, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.chat_options)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (!chat.archived) {
+                        DropdownMenuItem(
+                            text = { Text(pinLabel) },
+                            leadingIcon = { Icon(if (chat.pinned) Icons.Rounded.StarOutline else Icons.Rounded.Star, null) },
+                            onClick = withTap {
+                                menu = false
+                                onPin()
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.chat_rename)) },
                         leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) },
-                        onClick = {
+                        onClick = withTap {
                             menu = false
                             onRename()
                         },
@@ -302,7 +544,7 @@ private fun ChatItem(chat: Chat, selected: Boolean, onOpen: () -> Unit, onRename
                     DropdownMenuItem(
                         text = { Text(stringResource(if (chat.archived) R.string.chat_unarchive else R.string.chat_archive)) },
                         leadingIcon = { Icon(if (chat.archived) Icons.Rounded.Unarchive else Icons.Rounded.Archive, null) },
-                        onClick = {
+                        onClick = withTap {
                             menu = false
                             onArchive()
                         },
@@ -310,15 +552,85 @@ private fun ChatItem(chat: Chat, selected: Boolean, onOpen: () -> Unit, onRename
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_delete)) },
                         leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                        onClick = {
+                        onClick = withTap {
                             menu = false
                             onDelete()
                         },
                     )
                 }
             }
-        },
+        }
+    }
+}
+
+private val FAVORITES_MAX_HEIGHT = 240.dp
+private const val MIN_WEIGHT = 0.002f
+
+private enum class ChatKind(val label: Int, val empty: Int, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    FAVORITE(R.string.chats_favorites, R.string.chats_favorites, Icons.Rounded.Star),
+    TEXT(R.string.chats_typed, R.string.chats_typed_empty, Icons.Rounded.Keyboard),
+    VOICE(R.string.chats_voice, R.string.chats_voice_empty, Icons.Rounded.Mic),
+}
+
+@Composable
+private fun KindHeader(kind: ChatKind, count: Int, expanded: Boolean, onToggle: () -> Unit, swap: (() -> Unit)?, swapTurn: Float = 0f) {
+    val label = stringResource(kind.label)
+    val haptics = LocalHapticFeedback.current
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val turn by animateFloatAsState(if (expanded) 0f else -180f, spatial, label = "chevron")
+    val tint by animateColorAsState(
+        if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "header",
     )
+    val fill by animateColorAsState(
+        if (expanded) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "fill",
+    )
+    val clickLabel = stringResource(if (expanded) R.string.chats_collapse else R.string.chats_expand, label)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = fill,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClickLabel = clickLabel) {
+                haptics.performHapticFeedback(if (expanded) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                onToggle()
+            }
+            .semantics { heading() },
+    ) {
+        Row(Modifier.padding(start = 16.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(kind.icon, null, Modifier.size(18.dp), tint = tint)
+            Spacer(Modifier.size(8.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = tint)
+            if (count > 0) {
+                Spacer(Modifier.size(8.dp))
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    AnimatedContent(count, transitionSpec = { (slideInVertically { -it } + fadeIn()) togetherWith (slideOutVertically { it } + fadeOut()) }, label = "count") { shownCount ->
+                    Text(
+                        "$shownCount",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            AnimatedVisibility(swap != null, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+                IconButton(onClick = withTap { swap?.invoke() }) { Icon(Icons.Rounded.SwapVert, stringResource(R.string.chats_swap), Modifier.graphicsLayer { rotationZ = swapTurn }) }
+            }
+            Icon(
+                Icons.Rounded.ExpandLess,
+                null,
+                Modifier.padding(horizontal = 12.dp).size(22.dp).graphicsLayer { rotationZ = turn },
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 private enum class ChatSection(val label: Int) {

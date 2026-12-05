@@ -43,7 +43,7 @@ class AnthropicBackend(
         onText: (String) -> Unit,
     ): LlmReply = withContext(Dispatchers.IO) {
         val request = headers(Request.Builder().url("${baseUrl.trimEnd('/')}/messages"))
-            .post(ProgressBody(AppJson.encodeToString(JsonObject.serializer(), requestBody(system, messages, tools, noTools)).toByteArray(), JSON, onUpload))
+            .post(ProgressBody(AppJson.encodeToString(JsonObject.serializer(), requestBody(system, messages, tools, noTools)).toByteArray(), Http.JSON, onUpload))
             .build()
         client.newCall(request).readCancellable { response ->
             if (!response.isSuccessful) throw response.toLlmException()
@@ -247,6 +247,5 @@ class AnthropicBackend(
     }
 
     companion object {
-        private val JSON = "application/json".toMediaType()
     }
 }

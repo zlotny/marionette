@@ -7,6 +7,11 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 object ContextBlock {
+    fun input(source: TurnSource): String = when (source) {
+        TurnSource.VOICE -> "input: voice (speech transcript, the reply is spoken aloud)"
+        else -> "input: typed (the reply is read as text in the chat)"
+    }
+
     fun render(s: DeviceSnapshot, fields: Set<ContextField>): String = buildList {
         if (ContextField.TIME in fields) {
             val day = s.time.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)

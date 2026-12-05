@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.marionette.MarionetteApp
 import dev.marionette.agent.TurnSource
+import dev.marionette.agent.ToolStep
 import kotlinx.coroutines.launch
 
 class HomeViewModel : ViewModel() {
@@ -42,7 +43,13 @@ class HomeViewModel : ViewModel() {
         onArchive = graph.conversation::archive,
         onDelete = graph.conversation::delete,
         onDeleteArchived = graph.conversation::deleteArchived,
+        onPin = graph.conversation::pin,
+        onClear = graph.agent::clearChat,
     )
+
+    fun updateCard(turnId: Long, callId: String, detail: String) = graph.conversation.update(turnId) { turn ->
+        turn.copy(steps = turn.steps.map { if (it is ToolStep && it.callId == callId) it.copy(detail = detail) else it })
+    }
 
     fun answer(id: Long, approved: Boolean) = graph.confirmations.answer(id, approved)
 }

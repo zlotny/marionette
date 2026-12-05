@@ -1,5 +1,17 @@
 package dev.marionette.ui.voice
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -136,7 +148,14 @@ internal fun GuidedEnrollmentContent(state: GuidedEnrollment, phrase: String, un
     val context = LocalContext.current
     val voice by VoiceBus.status.collectAsStateWithLifecycle()
     val distances = EnrollDistance.entries
-    if (voice.phase == VoicePhase.ENROLLING || state.saving) {
+    val mode = when {
+        voice.phase == VoicePhase.ENROLLING || state.saving -> GuidedMode.RECORDING
+        state.active -> GuidedMode.STEP
+        else -> GuidedMode.NONE
+    }
+    AnimatedContent(mode, transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) }, label = "guided") { shown ->
+    when (shown) {
+    GuidedMode.RECORDING -> {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.active) {
                 Text(
@@ -160,27 +179,36 @@ internal fun GuidedEnrollmentContent(state: GuidedEnrollment, phrase: String, un
                 onCancel = { VoiceService.send(context, VoiceService.ACTION_ENROLL_CANCEL) },
             )
         }
-        return
     }
-    if (!state.active) return
+    GuidedMode.NONE -> Unit
+    GuidedMode.STEP -> {
     val distance = distances[state.step]
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.wake_step, state.step + 1, distances.size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Text(stringResource(distance.title), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(distance.body, ENROLL_STEP_TARGET), style = MaterialTheme.typography.bodyMedium)
-        if (state.rejected) {
+        AnimatedVisibility(state.rejected, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Text(stringResource(R.string.wake_step_rejected), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
-        if (state.countdown > 0) {
-            Text(stringResource(R.string.wake_step_starts_in, state.countdown), style = MaterialTheme.typography.headlineSmall)
-            return@Column
-        }
+        AnimatedContent(state.countdown, transitionSpec = { (scaleIn(initialScale = 1.4f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut()) using SizeTransform(clip = false) }, label = "countdown") { countdown ->
+        if (countdown > 0) {
+            Text(stringResource(R.string.wake_step_starts_in, countdown), style = MaterialTheme.typography.headlineSmall)
+        } else {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            if (state.step > 0) TextButton(onClick = state::end) { Text(stringResource(R.string.wake_finish)) }
+            AnimatedVisibility(state.step > 0) { TextButton(onClick = state::end) { Text(stringResource(R.string.wake_finish)) } }
             Spacer(Modifier.size(8.dp))
             Button(onClick = { state.startStep(state.step) }) {
-                Text(stringResource(if (state.rejected) R.string.wake_step_repeat else R.string.wake_step_start))
+                AnimatedContent(state.rejected, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "stepLabel") { rejected ->
+                    Text(stringResource(if (rejected) R.string.wake_step_repeat else R.string.wake_step_start))
+                }
             }
         }
+        }
+        }
+    }
+    }
+    }
     }
 }
+
+private enum class GuidedMode { NONE, RECORDING, STEP }

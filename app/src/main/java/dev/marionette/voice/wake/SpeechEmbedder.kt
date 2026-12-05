@@ -19,6 +19,7 @@ class SpeechEmbedder(assets: AssetManager) : AutoCloseable {
     private val melSession = env.createSession(assets.open("oww/melspectrogram.onnx").readBytes(), options)
     private val embeddingSession = env.createSession(assets.open("oww/embedding_model.onnx").readBytes(), options)
 
+    @Synchronized
     fun mel(samples: FloatArray): List<FloatArray> {
         OnnxTensor.createTensor(env, FloatBuffer.wrap(samples), longArrayOf(1, samples.size.toLong())).use { input ->
             melSession.run(mapOf("input" to input)).use { result ->
@@ -30,6 +31,36 @@ class SpeechEmbedder(assets: AssetManager) : AutoCloseable {
         }
     }
 
+    private var hopInput: FloatBuffer? = null
+    private var hopShape = longArrayOf()
+
+    @Synchronized
+    fun melTail(samples: FloatArray, keep: Int, frame: () -> FloatArray, sink: (FloatArray) -> Unit) {
+        val input = hopInput?.takeIf { it.capacity() == samples.size }
+            ?: ByteBuffer.allocateDirect(samples.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer().also {
+                hopInput = it
+                hopShape = longArrayOf(1, samples.size.toLong())
+            }
+        input.clear()
+        input.put(samples)
+        input.rewind()
+        OnnxTensor.createTensor(env, input, hopShape).use { tensor ->
+            melSession.run(mapOf("input" to tensor)).use { result ->
+                val output = result[0] as OnnxTensor
+                val frames = output.info.shape[2].toInt()
+                val buffer = output.floatBuffer
+                val skip = (frames - keep).coerceAtLeast(0)
+                buffer.position(skip * MEL_BINS)
+                repeat(frames - skip) {
+                    val target = frame()
+                    for (i in 0 until MEL_BINS) target[i] = buffer.get() / 10f + 2f
+                    sink(target)
+                }
+            }
+        }
+    }
+
+    @Synchronized
     fun embed(windows: List<List<FloatArray>>): List<FloatArray> {
         if (windows.isEmpty()) return emptyList()
         val data = FloatBuffer.allocate(windows.size * WINDOW * MEL_BINS)
@@ -66,6 +97,7 @@ class SpeechEmbedder(assets: AssetManager) : AutoCloseable {
         return embed(windows)
     }
 
+    @Synchronized
     override fun close() {
         melSession.close()
         embeddingSession.close()

@@ -1,5 +1,6 @@
 package dev.marionette.ui.settings
 
+import dev.marionette.ui.components.SettingsPanel
 import dev.marionette.ui.components.settingsPanelColor
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -154,7 +155,7 @@ fun VoiceTestScreen(onBack: () -> Unit) {
             }
         } else {
             item {
-                Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor(), modifier = Modifier.fillMaxWidth()) {
+                SettingsPanel(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(stringResource(step.title), style = MaterialTheme.typography.headlineSmall)
                         Text(stringResource(step.body), style = MaterialTheme.typography.bodyLarge)

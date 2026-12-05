@@ -1,5 +1,6 @@
 package dev.marionette.ui.settings
 
+import dev.marionette.ui.components.SettingsPanel
 import dev.marionette.ui.components.settingsPanelColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,7 +53,7 @@ fun InstructionsScreen(onBack: () -> Unit) {
     ) {
         if (agent) {
             item {
-                Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor()) {
+                SettingsPanel {
                     AgentSetupCard(Modifier.fillMaxWidth().padding(16.dp))
                 }
             }

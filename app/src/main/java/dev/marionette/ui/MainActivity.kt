@@ -1,5 +1,6 @@
 package dev.marionette.ui
 
+import androidx.navigation.NavDestination.Companion.hasRoute
 import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.Intent
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         val startOnboarding = !graph.settings.current.onboarded
-        readOpen(intent)
+        if (savedInstanceState == null) readOpen(intent)
         enableEdgeToEdge()
         setContent {
             MarionetteTheme {
@@ -83,7 +84,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readOpen(intent: Intent?) {
-        intent?.getStringExtra(AppRequests.EXTRA_OPEN)?.let { name -> OpenTarget.entries.firstOrNull { it.name == name } }?.let(AppRequests::request)
+        intent ?: return
+        intent.getStringExtra(AppRequests.EXTRA_CHAT)?.let { graph.conversation.open(it) }
+        intent.getStringExtra(AppRequests.EXTRA_OPEN)?.let { name -> OpenTarget.entries.firstOrNull { it.name == name } }?.let(AppRequests::request)
+        intent.removeExtra(AppRequests.EXTRA_CHAT)
+        intent.removeExtra(AppRequests.EXTRA_OPEN)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onResume() {
@@ -121,7 +136,8 @@ class MainActivity : ComponentActivity() {
             when (target) {
                 OpenTarget.ACTIVITY -> nav.navigate(ActivityRoute) { launchSingleTop = true }
                 OpenTarget.SCHEDULED -> nav.navigate(ScheduledRoute) { launchSingleTop = true }
-                OpenTarget.KEYBOARD -> {
+                OpenTarget.CHAT -> nav.popBackStack(HomeRoute, inclusive = false)
+                OpenTarget.KEYBOARD, OpenTarget.ATTACH -> {
                     nav.popBackStack(HomeRoute, inclusive = false)
                     return@LaunchedEffect
                 }
@@ -148,13 +164,23 @@ class MainActivity : ComponentActivity() {
                 scaleOut(tween(), targetScale = 0.9f, transformOrigin = TransformOrigin(if (edge == BackEventCompat.EDGE_LEFT) 1f else 0f, 0.5f)) + fadeOut(tween())
             },
         ) {
-            composable<OnboardingRoute> {
+            composable<OnboardingRoute>(
+                exitTransition = { fadeOut(scheme.defaultEffectsSpec()) + scaleOut(scheme.defaultSpatialSpec(), targetScale = 0.96f) },
+            ) {
                 OnboardingScreen(onDone = {
                     startVoiceIfReady()
                     nav.navigate(HomeRoute) { popUpTo(OnboardingRoute) { inclusive = true } }
                 })
             }
-            composable<HomeRoute> {
+            composable<HomeRoute>(
+                enterTransition = {
+                    if (initialState.destination.hasRoute<OnboardingRoute>()) {
+                        fadeIn(scheme.slowEffectsSpec()) + scaleIn(scheme.slowSpatialSpec(), initialScale = 1.04f)
+                    } else {
+                        if (reduced) fadeIn(scheme.fastEffectsSpec()) else slideInHorizontally(scheme.defaultSpatialSpec()) { dir * it / 5 } + fadeIn(scheme.defaultEffectsSpec())
+                    }
+                },
+            ) {
                 HomeScreen(
                     onOpenSettings = { nav.navigate(SettingsNavigation.Root) },
                     onOpenActivity = { nav.navigate(ActivityRoute) },
@@ -169,5 +195,10 @@ class MainActivity : ComponentActivity() {
             composable<ScheduledRoute> { ScheduledScreen(onBack = nav::navigateUp) }
             settingsGraph(nav)
         }
+    }
+
+    companion object {
+        @Volatile var visible = false
+            private set
     }
 }

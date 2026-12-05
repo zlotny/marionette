@@ -1,5 +1,6 @@
 package dev.marionette.ui.settings
 
+import dev.marionette.ui.components.SettingsPanel
 import dev.marionette.ui.components.settingsPanelColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -117,7 +118,7 @@ private fun DetectionCard(lastWakeAt: Long) {
             heard = false
         }
     }
-    Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor(), modifier = Modifier.fillMaxWidth()) {
+    SettingsPanel(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AnimatedContent(
                 targetState = heard,

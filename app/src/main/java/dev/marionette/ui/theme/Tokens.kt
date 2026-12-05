@@ -16,7 +16,6 @@ object Space {
     val l = 16.dp
     val xl = 24.dp
     val xxl = 32.dp
-    val gutter = l
     val readable = 720.dp
 }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import dev.marionette.core.AppJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,16 +27,24 @@ data class ActionEntry(
 class ActionLog(context: Context) {
     private val file = File(context.filesDir, "action-log.jsonl")
     private val _entries = MutableStateFlow<List<ActionEntry>>(emptyList())
-    val entries: StateFlow<List<ActionEntry>> = _entries.asStateFlow()
+    val entries: StateFlow<List<ActionEntry>>
+        get() {
+            loading()
+            return _entries.asStateFlow()
+        }
 
-    init {
-        CoroutineScope(io).launch {
+    private val scope = CoroutineScope(io)
+    @Volatile private var loader: Job? = null
+
+    private fun loading(): Job = loader ?: synchronized(this) {
+        loader ?: scope.launch {
             val loaded = load()
             _entries.update { current -> (current + loaded).take(MAX_ENTRIES) }
-        }
+        }.also { loader = it }
     }
 
     suspend fun append(full: ActionEntry) = withContext(io) {
+        loading().join()
         val entry = full.copy(arguments = full.arguments.take(MAX_FIELD_CHARS), result = full.result.take(MAX_FIELD_CHARS))
         file.appendText(AppJson.encodeToString(ActionEntry.serializer(), entry) + "\n")
         _entries.update { (listOf(entry) + it).take(MAX_ENTRIES) }
@@ -45,6 +54,7 @@ class ActionLog(context: Context) {
     }
 
     suspend fun clear() = withContext(io) {
+        loading().join()
         file.delete()
         _entries.value = emptyList()
     }

@@ -1,5 +1,6 @@
 package dev.marionette.voice
 
+import dev.marionette.audio.CallModes
 import android.content.Context
 import dev.marionette.voice.phonon.Phonon
 import android.media.AudioAttributes
@@ -42,6 +43,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
     @Volatile private var stopSignal = CompletableDeferred<Unit>()
     @Volatile private var systemText = ""
     @Volatile private var cloudChunk = ""
+    @Volatile private var window: String? = null
     @Volatile private var epoch = 0
     @Volatile private var rangeBase = -1
     private val spoken = ArrayDeque<Pair<Long, String>>()
@@ -86,17 +88,19 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
 
     fun recentPlayback(): FloatArray? = tap.recent(ECHO_BEFORE_SAMPLES, ECHO_AFTER_SAMPLES)
 
+    fun echoReference(out: ShortArray, count: Int): Boolean = tap.reference(out, count)
+
     fun spokePhrase(words: Set<String>): Boolean {
         if (words.isEmpty()) return false
         val since = System.currentTimeMillis() - ECHO_MILLIS
-        val heard = StopText.words(cloudChunk).toMutableSet()
+        val heard = StopText.words(window ?: cloudChunk).toMutableSet()
         synchronized(spoken) { spoken.filter { it.first >= since }.forEach { heard += StopText.words(it.second) } }
         return heard.containsAll(words)
     }
 
     fun spokeRecently(words: Set<String>): Boolean {
         if (words.isEmpty()) return false
-        if (StopText.words(cloudChunk).any { it in words }) return true
+        if (StopText.words(window ?: cloudChunk).any { it in words }) return true
         val since = System.currentTimeMillis() - ECHO_MILLIS
         return synchronized(spoken) { spoken.any { (at, text) -> at >= since && StopText.words(text).any { it in words } } }
     }
@@ -125,7 +129,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
     suspend fun speak(text: String, language: String, voiceName: String, rate: Float, cloud: SpeechSource? = null, route: AudioRoute = AudioRoute.PHONE, ticket: Int = epoch, gain: Float = 1f) {
         if (text.isBlank()) return
         val stop = CompletableDeferred<Unit>().also { stopSignal = it }
-        if (ticket != epoch || audio.mode in CALL_MODES) return
+        if (ticket != epoch || audio.mode in CallModes.PHONE) return
         val output = Output(route, attributes(route.speechUsage), routes?.info(route.output), gain) { change ->
             if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop.complete(Unit)
         }
@@ -193,13 +197,12 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                 } ?: break
                 cloudChunk = chunks.getOrElse(played) { "" }
                 val ok = try {
-                    play(stream, player, stop, firstWaitMillis = if (played == 0) FIRST_AUDIO_MILLIS else null) {
+                    val at = offsets.getOrElse(played) { 0 }
+                    val length = chunks.getOrElse(played) { "" }.length
+                    play(stream, player, stop, firstWaitMillis = if (played == 0) FIRST_AUDIO_MILLIS else null, mark = at to length) {
                         if (played == 0) Logger.i("Cloud speech first audio after ${System.currentTimeMillis() - started} ms")
-                        val at = offsets.getOrElse(played) { 0 }
-                        VoiceBus.speech { it.copy(spokenTo = at, aheadTo = at + chunks.getOrElse(played) { "" }.length) }
                     }
                 } finally {
-                    remember(cloudChunk)
                     cloudChunk = ""
                 }
                 if (!ok) {
@@ -217,8 +220,49 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         if (stop.isCompleted) emptyList() else chunks.drop(played)
     }
 
-    private class Player(private val output: Output, private val rate: Float, private val tap: PlaybackTap) {
+    private class Mark(val start: Long, val textStart: Int, val textLength: Int, @Volatile var end: Long? = null)
+
+    private inner class Player(private val output: Output, private val rate: Float, private val tap: PlaybackTap) {
+        private fun onRelease() {
+            window?.let { remember(it) }
+            window = null
+        }
+
         @Volatile private var track: AudioTrack? = null
+        private val marks = ArrayList<Mark>()
+        private var plannedFrames = 0L
+
+        fun mark(textStart: Int, textLength: Int) = synchronized(marks) {
+            marks.lastOrNull()?.let { if (it.end == null) it.end = frames }
+            marks.add(Mark(frames, textStart, textLength))
+        }
+
+        fun endMark() = synchronized(marks) { marks.lastOrNull()?.let { if (it.end == null) it.end = frames } }
+
+        fun plan(textStart: Int, textLength: Int, count: Long) = synchronized(marks) {
+            marks.add(Mark(plannedFrames, textStart, textLength, plannedFrames + count))
+            plannedFrames += count
+        }
+
+        fun spokenChar(): Int? {
+            val current = track ?: return null
+            val head = current.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+            synchronized(marks) {
+                val mark = marks.lastOrNull { it.start <= head } ?: return null
+                val written = frames - mark.start
+                val total = mark.end?.let { it - mark.start } ?: maxOf(written, estimateFrames(mark.textLength))
+                if (total <= 0) return mark.textStart
+                val limit = if (mark.end == null) written.toFloat() / total else 1f
+                val share = ((head - mark.start).toFloat() / total).coerceIn(0f, limit)
+                return mark.textStart + (share * mark.textLength).toInt()
+            }
+        }
+
+        private fun estimateFrames(chars: Int): Long {
+            val done = marks.filter { it.end != null && it.textLength > 0 }
+            val perChar = if (done.isEmpty()) sampleRate / NATURAL_CHARS_PER_SECOND else done.sumOf { it.end!! - it.start }.toFloat() / done.sumOf { it.textLength }
+            return (chars * perChar).toLong()
+        }
         private val levels = ArrayDeque<Pair<Long, Float>>()
         private var boost: SpeechBoost? = null
 
@@ -255,6 +299,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
 
         fun track(rate: Int): AudioTrack {
             track?.takeIf { sampleRate == rate }?.let { return it }
+            if (track != null) synchronized(marks) { marks.clear() }
             release()
             val format = AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -270,28 +315,44 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                 .build()
                 .also { created ->
                     output.device?.let(created::setPreferredDevice)
-                    runCatching { created.playbackParams = created.playbackParams.setSpeed(this.rate) }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { created.setStartThresholdInFrames(minBuffer / 2 / 2) }
                     created.play()
                     tap.start(rate) { created.playbackHeadPosition.toLong() and 0xFFFFFFFFL }
                     track = created
                     sampleRate = rate
                     if (output.gain != 1f) boost = boost ?: SpeechBoost(output.gain)
+                    stretcher = if (this.rate != 1f) Stretcher(rate, this.rate) else null
                     frames = 0L
                     synchronized(levels) { levels.clear() }
                 }
         }
 
-        fun tapped(bytes: ByteArray, size: Int) = tap.write(bytes, size)
+        private var stretcher: Stretcher? = null
 
-        fun wrote(count: Int) {
-            frames += count
+        fun emit(bytes: ByteArray, size: Int, stop: CompletableDeferred<Unit>) {
+            val stretch = stretcher
+            if (stretch == null) write(bytes, size, stop) else stretch.process(bytes, size)?.let { write(it, it.size, stop) }
+        }
+
+        private fun write(bytes: ByteArray, size: Int, stop: CompletableDeferred<Unit>) {
+            val current = track ?: return
+            boost(bytes, size)
+            measure(bytes, size)
+            tap.write(bytes, size)
+            var offset = 0
+            while (offset < size && !stop.isCompleted) {
+                val count = current.write(bytes, offset, size - offset)
+                if (count <= 0) break
+                offset += count
+            }
+            frames += size / 2
         }
 
         suspend fun finish(stop: CompletableDeferred<Unit>) {
             val current = track ?: return
+            if (!stop.isCompleted) stretcher?.end()?.let { write(it, it.size, stop) }
             if (!stop.isCompleted && frames > 0) {
-                val drainMillis = (frames * 1000 / sampleRate / rate).toLong() + DRAIN_MARGIN_MILLIS
+                val drainMillis = (frames * 1000 / sampleRate).toLong() + DRAIN_MARGIN_MILLIS
                 withTimeoutOrNull(drainMillis) {
                     while (current.playbackHeadPosition < frames && !stop.isCompleted) delay(POLL_MILLIS)
                 }
@@ -302,6 +363,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
 
         fun release() {
             tap.end()
+            onRelease()
             boost?.let {
                 Logger.i("Speech level: ${it.summary()}")
                 Logger.ux("speech_level", it.summary())
@@ -320,6 +382,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         player: Player,
         stop: CompletableDeferred<Unit>,
         firstWaitMillis: Long? = null,
+        mark: Pair<Int, Int>? = null,
         onFirstAudio: () -> Unit = {},
     ): Boolean = withContext(Dispatchers.IO) {
         val sampleRate = try {
@@ -339,7 +402,8 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             Logger.w("Cloud speech failed", e)
             return@withContext false
         }
-        val track = player.track(sampleRate)
+        player.track(sampleRate)
+        mark?.let { (start, length) -> player.mark(start, length) }
         var written = 0L
         var carry: Byte? = null
         while (!stop.isCompleted) {
@@ -359,18 +423,10 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             carry = if (bytes.size % 2 == 1) bytes.last() else null
             val size = bytes.size - bytes.size % 2
             if (written == 0L && size > 0) onFirstAudio()
-            player.boost(bytes, size)
-            player.measure(bytes, size)
-            player.tapped(bytes, size)
-            var offset = 0
-            while (offset < size && !stop.isCompleted) {
-                val count = track.write(bytes, offset, size - offset)
-                if (count <= 0) break
-                offset += count
-            }
+            player.emit(bytes, size, stop)
             written += size / 2
-            player.wrote(size / 2)
         }
+        if (mark != null) player.endMark()
         true
     }
 
@@ -427,10 +483,9 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         val chunks = CloudSpeech.chunks(text).ifEmpty { listOf(text) }
         val offsets = chunkOffsets(text, chunks)
         val stream = SpeechStream()
-        remember(text)
         val player = Player(output, 1f, tap)
         return coroutineScope {
-            val producer = async(Dispatchers.IO) { synthesizeChunks(engine, chunks, offsets, id, stream, stop, base) }
+            val producer = async(Dispatchers.IO) { synthesizeChunks(engine, chunks, offsets, id, stream, stop, base, player) }
             val meter = launch(Dispatchers.Default) { meter(player) }
             try {
                 val played = play(stream, player, stop)
@@ -452,6 +507,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         stream: SpeechStream,
         stop: CompletableDeferred<Unit>,
         base: Int,
+        player: Player,
     ): Boolean {
         try {
             chunks.forEachIndexed { index, chunk ->
@@ -471,7 +527,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                         return index > 0
                     }
                     stream.rate.complete(pcm.first)
-                    VoiceBus.speech { it.copy(spokenTo = base + offsets[index], aheadTo = base + offsets[index] + chunk.length) }
+                    player.plan(base + offsets[index], chunk.length, pcm.second.size / 2L)
                     stream.data.trySend(pcm.second)
                 } finally {
                     waiting.remove(chunkId)
@@ -492,6 +548,11 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
     private suspend fun meter(player: Player) {
         while (true) {
             player.level()?.let { VoiceBus.speechLevel((it * SPEECH_GAIN).coerceIn(0f, 1f)) }
+            player.spokenChar()?.let { at ->
+                VoiceBus.speech { if (at > it.spokenTo || !it.timed) it.copy(spokenTo = at, aheadTo = at, timed = true) else it }
+                val text = VoiceBus.speech.value.text
+                window = text.substring((at - WINDOW_BEFORE_CHARS).coerceIn(0, text.length), (at + WINDOW_AFTER_CHARS).coerceIn(0, text.length))
+            }
             delay(METER_MILLIS)
         }
     }
@@ -530,8 +591,10 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
         private const val MIN_SPEECH_MILLIS = 10_000L
         private const val METER_MILLIS = 33L
         private const val SPEECH_GAIN = 5f
+        const val NATURAL_CHARS_PER_SECOND = 14f
+        private const val WINDOW_BEFORE_CHARS = 24
+        private const val WINDOW_AFTER_CHARS = 6
         private const val MILLIS_PER_CHAR = 120f
-        private val CALL_MODES = setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_CALL_SCREENING)
         private const val FIRST_AUDIO_MILLIS = 2_000L
         private const val RECONNECT_DELAY_MILLIS = 1_000L
         private const val ENGINE_READY_MILLIS = 5_000L

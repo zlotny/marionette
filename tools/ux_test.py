@@ -24,6 +24,20 @@ REPLIES = [
     ("tokio", {"text": "En Tokio son las seis de la tarde."}),
     ("temporizador", {"tool": "set_timer", "args": {"seconds": 300}, "after": "Temporizador de cinco minutos en marcha."}),
     ("sms", {"tool": "send_sms", "args": {"to": "Lucía Martínez", "text": "Llego tarde"}, "after": "Vale, no lo envío."}),
+    ("factura", {"text": "Gasto de la factura:\n\n| Concepto | Importe |\n|---|---|\n| Luz | 40,20 € |\n| Agua | 18,75 € |\n\n**Total: 58,95 €**"}),
+    ("espera", {"text": "Ya está, he terminado la tarea larga.", "delay": 12}),
+    ("viaje", {"tool": "ask_user", "args": {"question": "¿Cómo prefieres viajar?", "options": ["Tren", "Coche", "Avión"], "other": True}}),
+    ("receta", {"text": "Una tortilla de patatas lleva huevos, patatas, aceite y sal.", "tool": "suggest_replies", "args": {"replies": ["¿Con cebolla?", "¿Cuánto tarda?", "Versión sin huevo"]}}),
+    ("prioridades", {"tool": "ask_user", "args": {"question": "¿Qué te importa más en el hotel?", "options": ["Precio", "Ubicación", "Desayuno", "Piscina"], "type": "rank"}}),
+    ("borrador", {"text": "Aquí tienes dos versiones.", "tool": "draft_message", "args": {"kind": "message", "to": "Lucía", "variants": [{"label": "Cercano", "body": "¡Hola Lucía! Llego unos diez minutos tarde, perdona."}, {"label": "Formal", "body": "Hola Lucía, llegaré con unos diez minutos de retraso. Disculpa las molestias."}]}}),
+    ("restaurantes", {"text": "Tres sitios cerca de ti.", "tool": "show_places", "args": {"title": "Restaurantes cerca", "places": [{"name": "O Pazo", "address": "Rúa Real 12, Vimianzo", "latitude": 43.11, "longitude": -9.03, "note": "Marisco, menú del día 14 €", "rating": 4.6, "phone": "+34981000000"}, {"name": "Casa Pepe", "address": "Praza do Concello 3", "latitude": 43.112, "longitude": -9.031, "note": "Pulpo y carnes", "rating": 4.3}]}}),
+    ("configurar", {"tool": "show_steps", "args": {"title": "Activar la depuración USB", "steps": [{"title": "Abre Ajustes", "detail": "Desliza hacia abajo y toca el engranaje."}, {"title": "Entra en Información del teléfono"}, {"title": "Toca 7 veces Número de compilación", "detail": "Verás un aviso de que ya eres desarrollador."}, {"title": "Vuelve a Sistema > Opciones para desarrolladores"}, {"title": "Activa Depuración USB"}]}}),
+    ("paella", {"text": "Una paella sencilla para cuatro.", "tool": "show_recipe", "args": {"title": "Paella de pollo", "servings": 4, "ingredients": [{"name": "arroz bomba", "amount": 400, "unit": "g"}, {"name": "muslos de pollo", "amount": 4}, {"name": "caldo", "amount": 1.2, "unit": "l"}, {"name": "azafrán"}], "steps": [{"text": "Dora el pollo en la paellera con aceite."}, {"text": "Añade el arroz y el caldo caliente con el azafrán."}, {"text": "Cuece a fuego medio sin remover.", "timer_seconds": 1080}, {"text": "Deja reposar tapada.", "timer_seconds": 300}], "notes": "Si quieres socarrat, sube el fuego el último minuto."}}),
+    ("compra", {"tool": "show_checklist", "args": {"title": "Lista de la compra", "items": ["Leche", "Huevos", "Pan", "Tomates", "Café"]}}),
+    ("examen", {"tool": "show_quiz", "args": {"title": "Capitales", "questions": [{"prompt": "¿Capital de Australia?", "options": ["Sídney", "Canberra", "Melbourne"], "correct": 1, "explanation": "Canberra se eligió como capital en 1908."}, {"prompt": "¿Capital de Canadá?", "options": ["Toronto", "Ottawa", "Vancouver"], "correct": 1}]}}),
+    ("tarjetas", {"tool": "show_quiz", "args": {"title": "Verbos en inglés", "mode": "flashcards", "questions": [{"prompt": "go", "options": ["went / gone"], "correct": 0, "explanation": "Verbo irregular."}, {"prompt": "eat", "options": ["ate / eaten"], "correct": 0}]}}),
+    ("traduce", {"tool": "show_translation", "args": {"text": "¿Dónde está la estación de tren?", "from": "es", "to": "ja", "translation": "駅はどこですか？", "pronunciation": "eki wa doko desu ka"}}),
+    ("enlaces", {"text": "Estas son las mejores fuentes.", "tool": "show_links", "args": {"links": [{"url": "https://developer.android.com/", "title": "Android Developers", "snippet": "Documentación oficial de Android."}, {"url": "https://kotlinlang.org/docs/home.html", "title": "Kotlin docs", "source": "Kotlin"}]}}),
     ("cuento", {"text": " ".join(["Había una vez un pueblo pequeño junto a un río muy largo, donde cada mañana la gente se despertaba con el canto de los pájaros."] * 6)}),
 ]
 
@@ -34,6 +48,7 @@ SCENARIOS = [
     {"name": "follow_up_speech", "trigger": "WAKE_WORD", "stt": ["qué hora es", "y en Tokio"], "inject": 2},
     {"name": "confirm_by_voice", "trigger": "WAKE_WORD", "stt": ["mándale un sms a Lucía que llego tarde", "no"], "inject": 2},
     {"name": "cancel_while_speaking", "trigger": "WAKE_WORD", "stt": ["cuéntame un cuento"], "inject": 1, "cancel_after_speak_s": 1.5},
+    {"name": "volume_key_silences", "trigger": "WAKE_WORD", "stt": ["cuéntame un cuento"], "inject": 1, "key_after_speak_s": (1.5, "KEYCODE_VOLUME_DOWN")},
     {"name": "no_speech", "trigger": "WAKE_WORD", "stt": [], "inject": 0},
     {"name": "voice_gone_over_talk", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1, "clip": "ux_me_then_others.wav", "speaker_profile": True},
     {"name": "send_now_over_talk", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1, "clip": "ux_talking.wav", "send_after_listen_s": 3},
@@ -101,6 +116,8 @@ def sse(handler, chunks):
 
 def completion_chunks(reply):
     base = {"id": "mock", "object": "chat.completion.chunk", "model": "mock"}
+    if "tool" in reply and reply.get("text"):
+        yield {**base, "choices": [{"index": 0, "delta": {"role": "assistant", "content": reply["text"]}, "finish_reason": None}]}
     if "tool" in reply:
         call = {"index": 0, "id": f"call_{int(time.time() * 1000)}", "type": "function",
                 "function": {"name": reply["tool"], "arguments": json.dumps(reply["args"], ensure_ascii=False)}}
@@ -152,6 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.endswith("/chat/completions"):
             request = json.loads(body or b"{}")
             reply = reply_for(request.get("messages", []))
+            time.sleep(reply.get("delay", 0))
             MOCK.log.append(("llm", reply.get("tool") or reply.get("text", "")[:40]))
             if request.get("stream"):
                 self.close_connection = True
@@ -333,6 +351,21 @@ def check_send_now(sc, events):
     return []
 
 
+def check_silence(sc, events):
+    if not sc.get("key_after_speak_s"):
+        return []
+    silenced = [t for t, e, _ in events if e == "silenced"]
+    if not silenced:
+        return ["speech was not silenced by the key"]
+    at = silenced[0]
+    failures = []
+    if not any(e == "speak_end" and at <= t <= at + 1000 for t, e, _ in events):
+        failures.append("speech did not end within 1 s of the key")
+    if not any(e == "earcon" and d == "WAKE" and at < t <= at + 2000 for t, e, d in events):
+        failures.append("no listen within 2 s of silence")
+    return failures
+
+
 def run_scenario(sc, out_dir, events):
     MOCK.transcripts = list(sc["stt"])
     broadcast("DEBUG_ROUTE", *sc.get("route", []))
@@ -358,6 +391,7 @@ def run_scenario(sc, out_dir, events):
     ended_at = None
     cancel_at = None
     send_at = None
+    key_at = None
     shot = 0
     while time.time() < deadline:
         items = events.snapshot()
@@ -379,12 +413,19 @@ def run_scenario(sc, out_dir, events):
                 screencap(os.path.join(shots, f"{shot:02d}_speak.png"))
                 if sc.get("cancel_after_speak_s") and cancel_at is None:
                     cancel_at = time.time() + sc["cancel_after_speak_s"]
+                if sc.get("key_after_speak_s") and key_at is None:
+                    key_at = time.time() + sc["key_after_speak_s"][0]
             elif event == "turn_end":
                 ended_at = time.time()
         seen = len(items)
         if cancel_at and time.time() >= cancel_at:
             cancel_at = float("inf")
             broadcast("DEBUG_CANCEL")
+        if key_at and time.time() >= key_at:
+            key_at = float("inf")
+            shot += 1
+            screencap(os.path.join(shots, f"{shot:02d}_before_key.png"))
+            adb("shell", "input", "keyevent", sc["key_after_speak_s"][1])
         if send_at and time.time() >= send_at:
             send_at = None
             shot += 1
@@ -400,6 +441,7 @@ def run_scenario(sc, out_dir, events):
     failures += check_route(sc, scenario_events)
     failures += check_send_now(sc, scenario_events)
     failures += check_voice_gone(sc, scenario_events)
+    failures += check_silence(sc, scenario_events)
     if sc.get("speaker_profile"):
         adb("shell", "run-as", PKG, "rm", "-f", "files/wake-samples/speech-1.wav")
         wait_profile(events, None)

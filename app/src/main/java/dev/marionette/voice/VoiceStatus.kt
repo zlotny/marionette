@@ -34,9 +34,10 @@ data class VoiceStatus(
     val stopPhrases: List<StopPhrase> = emptyList(),
     val lastStopAt: Long = 0,
     val lastCancelAt: Long = 0,
+    val speaking: Boolean = false,
 )
 
-data class SpeechProgress(val text: String = "", val spokenTo: Int = 0, val aheadTo: Int = 0, val rate: Float = 1f)
+data class SpeechProgress(val text: String = "", val spokenTo: Int = 0, val aheadTo: Int = 0, val rate: Float = 1f, val timed: Boolean = false)
 
 object VoiceBus {
     private val _status = MutableStateFlow(VoiceStatus())

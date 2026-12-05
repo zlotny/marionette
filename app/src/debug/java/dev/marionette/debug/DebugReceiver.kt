@@ -35,7 +35,7 @@ class DebugReceiver : BroadcastReceiver() {
                 val text = intent.getStringExtra("text").orEmpty()
                 if (text.isBlank()) return
                 Logger.i("DEBUG_COMMAND: $text")
-                graph.agent.submit(text, TurnSource.DEBUG) { turn -> Logger.i("DEBUG_REPLY [${turn.status}]: ${turn.reply}") }
+                graph.agent.submit(text, if (intent.getBooleanExtra("typed", false)) TurnSource.TEXT else TurnSource.DEBUG) { turn -> Logger.i("DEBUG_REPLY [${turn.status}]: ${turn.reply}") }
             }
             ACTION_BACKEND -> {
                 val pending = goAsync()

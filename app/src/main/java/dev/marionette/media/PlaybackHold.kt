@@ -1,5 +1,6 @@
 package dev.marionette.media
 
+import dev.marionette.audio.CallModes
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -53,7 +54,7 @@ class PlaybackHold(private val context: Context) {
 
     suspend fun release() {
         paused?.let { controller ->
-            if (audio.mode in CALL_MODES) MarionetteApp.graph.scope.launch { resumeAfterCall(controller) } else controller.transportControls.play()
+            if (audio.mode in CallModes.ANY) MarionetteApp.graph.scope.launch { resumeAfterCall(controller) } else controller.transportControls.play()
         }
         paused = null
         if (focusHeld) {
@@ -68,7 +69,7 @@ class PlaybackHold(private val context: Context) {
     }
 
     private suspend fun resumeAfterCall(controller: MediaController) {
-        withTimeoutOrNull(CALL_WAIT_MILLIS) { while (audio.mode in CALL_MODES) delay(CALL_POLL_MILLIS) } ?: return
+        withTimeoutOrNull(CALL_WAIT_MILLIS) { while (audio.mode in CallModes.ANY) delay(CallModes.POLL_MILLIS) } ?: return
         delay(FOCUS_SETTLE_MILLIS)
         if (controller.playbackState?.state == PlaybackState.STATE_PAUSED && playingController() == null) controller.transportControls.play()
     }
@@ -83,8 +84,6 @@ class PlaybackHold(private val context: Context) {
 
     companion object {
         private const val FOCUS_SETTLE_MILLIS = 400L
-        private const val CALL_POLL_MILLIS = 1_000L
         private const val CALL_WAIT_MILLIS = 2 * 3_600_000L
-        private val CALL_MODES = setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_CALL_SCREENING)
     }
 }

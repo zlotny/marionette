@@ -11,7 +11,6 @@
     <string name="confirm_generic">%1$s. Should I do it?</string>
     <string name="confirm_call">Call %1$s?</string>
     <string name="confirm_sms">Send \"%1$s\" to %2$s?</string>
-    <string name="confirm_reply">Reply \"%1$s\"?</string>
     <string name="confirm_reply_to">Reply \"%1$s\" to %2$s?</string>
     <string name="confirm_message">Send \"%1$s\" to %2$s on %3$s?</string>
     <string name="confirm_photo">Send the photo to %1$s on %2$s?</string>
@@ -21,7 +20,6 @@
     <string name="error_backend_auth">Your agent rejected the key. Check it in Settings, Model and connection.</string>
     <string name="error_backend_rate_limit">Your agent is busy. Try again in a moment.</string>
     <string name="error_backend">Your agent could not answer. Try again, or open the app for details.</string>
-    <string name="error_network">I can\'t reach your agent. Check the internet connection.</string>
     <string name="error_generic">Something went wrong. Try again.</string>
     <string name="error_mic_permission">Microphone permission is needed.</string>
     <string name="error_mic_unavailable">The microphone is not available.</string>
@@ -44,6 +42,14 @@
     <string name="action_turn_off">Turn off</string>
     <string name="tool_web_search">Web search</string>
     <string name="tool_web_fetch">Read page</string>
+    <string name="tool_skill">Skill</string>
+    <string name="tool_learn_skill">Learn skill</string>
+    <string name="tool_read_file">Read file</string>
+    <string name="tool_list_files">List files</string>
+    <string name="tool_exec">Command</string>
+    <string name="tool_edit_file">Edit file</string>
+    <string name="tool_history">Chat history</string>
+    <string name="tool_memory">Memory</string>
     <string name="tool_find_places">Find places</string>
     <string name="tool_navigate">Navigate</string>
     <string name="tool_stop_navigation">Stop navigation</string>
@@ -278,7 +284,6 @@
     <string name="action_delete">Delete</string>
     <string name="state_on">On</string>
     <string name="state_off">Off</string>
-    <string name="unit_ms">%1$d ms</string>
     <string name="unit_s">%1$d s</string>
     <string name="unit_min">%1$d min</string>
     <string name="unit_h">%1$d h</string>
@@ -655,7 +660,7 @@
     <string name="send_context_body">Time, location and phone state go with each request.</string>
     <string name="agent_setup_title">Set up your agent</string>
     <string name="agent_setup_body">Marionette does not tell your agent how to behave. To work well by voice, add something like this to your agent\'s instructions:</string>
-    <string name="agent_snippet">When I talk to you through the Marionette app on my Android phone, your replies are read aloud, so answer in one or two short sentences, with no lists, markdown, links or emoji. These requests include phone tools: use them to act on the phone instead of describing what to do. If a tool says the phone must be unlocked, tell me to unlock it. When a phone context block is present, use it instead of asking me.</string>
+    <string name="agent_snippet">When I talk to you through the Marionette app on my Android phone, each message starts with a phone context block. Its input line tells you how I sent it. With input: voice, your reply is read aloud, so answer in one or two short sentences, with no lists, markdown, links or emoji, and treat my words as a speech transcript with errors. With input: typed, I read your reply in the chat: answer as you normally would, with markdown, tables, lists and digits when they help. These requests include phone tools: use them to act on the phone instead of describing what to do. If a tool says the phone must be unlocked, tell me to unlock it. Use the phone context instead of asking me.</string>
     <string name="settings_group_app">App</string>
     <string name="settings_credentials">Keys and accounts</string>
     <string name="credentials_intro">Each service has one key. Every feature that uses the service shares it.</string>
@@ -923,4 +928,27 @@
     <string name="attach_clipboard">Paste from clipboard</string>
     <string name="attach_remove">Remove</string>
     <string name="attach_photo_label">Photo</string>
+    <string name="tool_ask_user">Ask with options</string>
+    <string name="tool_ask_user_desc">In typed chats, ask you a question with buttons to pick from.</string>
+    <string name="activity_ask_user">Asked: %1$s</string>
+    <string name="tool_suggest_replies">Suggested replies</string>
+    <string name="tool_suggest_replies_desc">In typed chats, offer short replies you can tap to send.</string>
+    <string name="activity_suggest_replies">Suggested replies</string>
+    <string name="tool_draft_message">Message drafts</string>
+    <string name="tool_draft_message_desc">In typed chats, write drafts you can edit, copy, share or send.</string>
+    <string name="tool_show_places">Place cards</string>
+    <string name="tool_show_places_desc">In typed chats, show places with buttons to navigate, call or open the map.</string>
+    <string name="tool_show_steps">Step-by-step guides</string>
+    <string name="tool_show_steps_desc">In typed chats, show instructions you can follow one step at a time.</string>
+    <string name="tool_show_recipe">Recipes</string>
+    <string name="tool_show_recipe_desc">In typed chats, show recipes with adjustable servings and step timers.</string>
+    <string name="tool_show_checklist">Checklists</string>
+    <string name="tool_show_checklist_desc">In typed chats, show lists you can tick off.</string>
+    <string name="tool_show_quiz">Quizzes and flashcards</string>
+    <string name="tool_show_quiz_desc">In typed chats, test you with quizzes or flashcards.</string>
+    <string name="tool_show_translation">Translations</string>
+    <string name="tool_show_translation_desc">In typed chats, show translations you can copy or play aloud.</string>
+    <string name="tool_show_links">Link cards</string>
+    <string name="tool_show_links_desc">In typed chats, show web pages as cards you can open.</string>
+    <string name="category_chat">Typed chat</string>
 </resources>

@@ -1,5 +1,7 @@
 package dev.marionette.ui.theme
 
+import dev.marionette.ui.ProvideAppHaptics
+
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -89,7 +91,6 @@ fun MarionetteTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable 
             motionScheme = MotionScheme.expressive(),
             typography = MarionetteTypography,
             shapes = MarionetteShapes,
-            content = content,
-        )
+        ) { ProvideAppHaptics(content) }
     }
 }

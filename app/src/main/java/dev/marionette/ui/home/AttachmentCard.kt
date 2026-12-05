@@ -1,5 +1,7 @@
 package dev.marionette.ui.home
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -42,6 +44,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.marionette.R
+import dev.marionette.ui.copyText
+import dev.marionette.ui.openUrl
 import dev.marionette.core.Http
 import dev.marionette.tools.Attachment
 import dev.marionette.tools.AttachmentKind
@@ -55,7 +59,7 @@ import androidx.compose.ui.text.style.TextDirection
 @Composable
 fun AttachmentCard(attachment: Attachment) {
     val context = LocalContext.current
-    val open = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(attachment.content))) } }
+    val open = { context.openUrl(attachment.content) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -66,7 +70,7 @@ fun AttachmentCard(attachment: Attachment) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { copy(context, attachment.content) }) {
+                IconButton(onClick = { context.copyText(attachment.content) }) {
                     Icon(Icons.Rounded.ContentCopy, stringResource(R.string.reply_copy), Modifier.size(20.dp))
                 }
             }
@@ -101,7 +105,7 @@ private fun RemoteImage(url: String, title: String?, onClick: () -> Unit) {
     val image by produceState(images.get(url), url) {
         if (value == null) value = withContext(Dispatchers.IO) { runCatching { load(url) }.getOrNull() }?.also { images.put(url, it) }
     }
-    val loaded = image
+    Crossfade(image, Modifier.animateContentSize(), label = "remoteImage") { loaded ->
     if (loaded == null) {
         LinkLine(url, onClick)
     } else {
@@ -117,6 +121,7 @@ private fun RemoteImage(url: String, title: String?, onClick: () -> Unit) {
                 .clickable(role = Role.Image, onClickLabel = stringResource(R.string.action_open), onClick = onClick),
         )
     }
+    }
 }
 
 private fun load(url: String): ImageBitmap? {
@@ -124,10 +129,14 @@ private fun load(url: String): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= MAX_IMAGE_WIDTH) sample *= 2
+    while (bounds.outWidth / sample > MAX_IMAGE_WIDTH) sample *= 2
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
 }
 
 private const val MAX_IMAGE_WIDTH = 1080
 
-private val images = LruCache<String, ImageBitmap>(8)
+private val images = object : LruCache<String, ImageBitmap>(IMAGE_CACHE_BYTES) {
+    override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+}
+
+private const val IMAGE_CACHE_BYTES = 16 * 1024 * 1024

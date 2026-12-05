@@ -1,5 +1,11 @@
 package dev.marionette.ui.components
 
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.animation.core.FiniteAnimationSpec
 import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
@@ -24,6 +30,11 @@ import androidx.core.content.ContextCompat
 @Immutable
 data class Motion(val reduced: Boolean = false, val calm: Boolean = false) {
     val ambient: Boolean get() = !reduced && !calm
+    val minFrameNanos: Long get() = if (calm) CALM_FRAME_NANOS else 0L
+
+    companion object {
+        const val CALM_FRAME_NANOS = 33_000_000L
+    }
 }
 
 val LocalMotion = staticCompositionLocalOf { Motion() }
@@ -58,3 +69,19 @@ fun rememberMotion(): Motion {
 
 private fun animationsOff(resolver: ContentResolver) =
     Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+@Immutable
+class Transitions(
+    val effects: FiniteAnimationSpec<Float>,
+    val fast: FiniteAnimationSpec<Float>,
+    val offset: FiniteAnimationSpec<IntOffset>,
+    val size: FiniteAnimationSpec<IntSize>,
+    val color: FiniteAnimationSpec<Color>,
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberTransitions(): Transitions {
+    val scheme = MaterialTheme.motionScheme
+    return remember(scheme) { Transitions(scheme.defaultEffectsSpec(), scheme.fastEffectsSpec(), scheme.defaultSpatialSpec(), scheme.defaultSpatialSpec(), scheme.defaultEffectsSpec()) }
+}

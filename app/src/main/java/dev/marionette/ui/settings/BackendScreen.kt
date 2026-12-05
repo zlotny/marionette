@@ -1,5 +1,6 @@
 package dev.marionette.ui.settings
 
+import dev.marionette.ui.components.SettingsPanel
 import androidx.compose.material.icons.rounded.Forum
 import dev.marionette.ui.components.settingsPanelColor
 import androidx.activity.compose.BackHandler
@@ -73,7 +74,7 @@ fun BackendScreen(onBack: () -> Unit, viewModel: BackendViewModel = viewModel())
             }
         },
         actions = {
-            if (editing) {
+            androidx.compose.animation.AnimatedVisibility(editing, enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(), exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut()) {
                 TextButton(onClick = viewModel::save, enabled = form.canTest && !form.saved) {
                     Text(stringResource(R.string.action_save))
                 }
@@ -83,7 +84,7 @@ fun BackendScreen(onBack: () -> Unit, viewModel: BackendViewModel = viewModel())
         if (editing) {
             item { ProviderPicker(form.provider, viewModel::selectProvider) }
             item {
-                Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor()) {
+                SettingsPanel {
                     BackendSetup(form, viewModel.actions(), Modifier.fillMaxWidth().padding(16.dp))
                 }
             }
@@ -145,7 +146,7 @@ fun BackendScreen(onBack: () -> Unit, viewModel: BackendViewModel = viewModel())
             }
             if (settings.provider == Provider.OPENCLAW) {
                 item {
-                    Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor()) {
+                    SettingsPanel {
                         Column(Modifier.fillMaxWidth().padding(16.dp)) { LiveProgressSection(form, viewModel.actions()) }
                     }
                 }

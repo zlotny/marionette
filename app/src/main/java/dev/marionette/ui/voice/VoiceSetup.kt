@@ -1,5 +1,15 @@
 package dev.marionette.ui.voice
 
+import dev.marionette.ui.components.SettingsPanel
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import dev.marionette.MarionetteApp
 import dev.marionette.ui.components.settingsPanelColor
 import android.content.Context
@@ -126,7 +136,9 @@ fun VoiceTestButton(language: String, voice: String, rate: Float, modifier: Modi
     ) {
         Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(18.dp))
         Spacer(Modifier.size(8.dp))
-        Text(stringResource(if (speaking) R.string.action_stop else R.string.voice_test))
+        AnimatedContent(speaking, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "voiceTest") { on ->
+            Text(stringResource(if (on) R.string.action_stop else R.string.voice_test))
+        }
     }
 }
 
@@ -140,7 +152,7 @@ fun WakeEnrollment(savedPhrase: String, onPhrase: (String) -> Unit, modifier: Mo
     val enrolling = voice.phase == VoicePhase.ENROLLING && !voice.enrollingSpeech
     val guided = rememberGuidedEnrollment(start = { append -> VoiceService.enroll(context, append) })
 
-    Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor(), modifier = modifier.fillMaxWidth()) {
+    SettingsPanel(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedTextField(
                 value = phrase,
@@ -167,7 +179,7 @@ fun WakeEnrollment(savedPhrase: String, onPhrase: (String) -> Unit, modifier: Mo
             ) { stage ->
                 when (stage) {
                     EnrollStage.IDLE -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (voice.enrollRejected) {
+                        AnimatedVisibility(voice.enrollRejected, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                             Text(
                                 stringResource(R.string.wake_record_rejected),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -216,8 +228,9 @@ internal fun Recording(
     onCancel: () -> Unit,
     target: Int = ENROLL_TARGET,
 ) {
+    AnimatedContent(saving, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "saving") { isSaving ->
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (saving) {
+        if (isSaving) {
             LoadingIndicator(Modifier.size(64.dp))
             Text(stringResource(R.string.wake_saving), style = MaterialTheme.typography.titleMedium)
             return@Column
@@ -231,22 +244,27 @@ internal fun Recording(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             repeat(target) { i -> ProgressDot(done = i < count) }
         }
-        Text(
-            if (count < target) stringResource(R.string.wake_count, count, target) else stringResource(R.string.wake_count_extra, count),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        AnimatedContent(count, transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) }, label = "count") { shown ->
+            Text(
+                if (shown < target) stringResource(R.string.wake_count, shown, target) else stringResource(R.string.wake_count_extra, shown),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
         Waveform()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
             Spacer(Modifier.size(8.dp))
-            if (count >= target) {
-                Button(onClick = onFinish) { Text(stringResource(R.string.wake_finish)) }
-            } else {
-                FilledTonalButton(onClick = onFinish, enabled = count >= minimum) { Text(stringResource(R.string.wake_finish)) }
+            Crossfade(count >= target, label = "finish") { full ->
+                if (full) {
+                    Button(onClick = onFinish) { Text(stringResource(R.string.wake_finish)) }
+                } else {
+                    FilledTonalButton(onClick = onFinish, enabled = count >= minimum) { Text(stringResource(R.string.wake_finish)) }
+                }
             }
         }
+    }
     }
 }
 
@@ -288,24 +306,21 @@ private fun WakeTest(lastWakeAt: Long, armed: Boolean, templates: Int, onAddMore
                 Icon(Icons.Rounded.Mic, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text(
-            stringResource(
-                when {
-                    heard -> R.string.wake_heard
-                    armed -> R.string.wake_test_prompt
-                    else -> R.string.wake_test_off
-                },
-            ),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
+        val testText = when {
+            heard -> R.string.wake_heard
+            armed -> R.string.wake_test_prompt
+            else -> R.string.wake_test_off
+        }
+        AnimatedContent(testText, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "wakeTest") { text ->
+            Text(stringResource(text), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        }
         Text(
             stringResource(R.string.wake_templates, templates),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (templates < WakeTemplates.MAX_TEMPLATES) {
+            AnimatedVisibility(templates < WakeTemplates.MAX_TEMPLATES, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
                 FilledTonalButton(onClick = onAddMore) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))

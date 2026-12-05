@@ -1,5 +1,6 @@
 package dev.marionette.ui.activity
 
+import androidx.compose.animation.animateContentSize
 import java.time.format.FormatStyle
 import java.time.format.DateTimeFormatter
 import java.time.ZoneId
@@ -79,8 +80,8 @@ fun ActivityScreen(onBack: () -> Unit, onOpenScheduled: () -> Unit) {
         onBack = onBack,
         spacing = ListItemDefaults.SegmentedGap,
         actions = {
-            if (entries.isNotEmpty()) {
-                IconButton(onClick = { scope.launch { log.clear() } }) {
+            androidx.compose.animation.AnimatedVisibility(entries.isNotEmpty(), enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(), exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut()) {
+                IconButton(onClick = dev.marionette.ui.withTap { scope.launch { log.clear() } }) {
                     Icon(Icons.Rounded.DeleteSweep, stringResource(R.string.activity_clear))
                 }
             }
@@ -141,9 +142,10 @@ private fun EntryRow(entry: ActionEntry, index: Int, count: Int) {
     val label = stringResource(presentation.label)
     val failed = outcome != Outcome.DONE && outcome != Outcome.WAITING_UNLOCK && outcome != Outcome.DECLINED
     SegmentedListItem(
-        onClick = { expanded = !expanded },
+        onClick = dev.marionette.ui.withTap { expanded = !expanded },
         shapes = ListItemDefaults.segmentedShapes(index, count),
         colors = ListItemDefaults.segmentedColors(),
+        modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
         verticalAlignment = if (expanded) Alignment.Top else Alignment.CenterVertically,
         leadingContent = {
             if (failed) {

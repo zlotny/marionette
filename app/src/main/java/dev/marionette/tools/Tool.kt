@@ -16,7 +16,7 @@ import dev.marionette.llm.ToolSpec
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-enum class ToolCategory { NAVIGATION, PLACES, TIME, COMMUNICATION, NOTIFICATIONS, MEDIA, CALENDAR, DEVICE, APPS, SCREEN }
+enum class ToolCategory { NAVIGATION, PLACES, TIME, COMMUNICATION, NOTIFICATIONS, MEDIA, CALENDAR, DEVICE, APPS, SCREEN, CHAT }
 
 class ToolContext(
     val context: Context,
@@ -35,6 +35,7 @@ interface Tool {
     val category: ToolCategory
     val requiresConfirmation: Boolean get() = false
     val readOnly: Boolean get() = false
+    val textOnly: Boolean get() = false
     val permissions: List<String> get() = emptyList()
 
     suspend fun resolve(args: JsonObject, ctx: ToolContext): Resolution = Resolution.Ready(args)

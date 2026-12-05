@@ -1,5 +1,7 @@
 package dev.marionette.ui.access
 
+import dev.marionette.ui.withTap
+import androidx.compose.animation.togetherWith
 import dev.marionette.ui.components.SettingsNote
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Column
@@ -97,10 +99,15 @@ private fun AccessRow(index: Int, count: Int, access: Access, state: AccessState
             if (granted) SettingsIcon(p.icon) else SettingsIcon(p.icon, colors.surfaceContainerHighest, colors.onSurfaceVariant)
         },
         trailing = {
-            if (granted) {
+            androidx.compose.animation.AnimatedContent(
+                granted,
+                transitionSpec = { (androidx.compose.animation.scaleIn(initialScale = 0.6f) + androidx.compose.animation.fadeIn()) togetherWith (androidx.compose.animation.scaleOut(targetScale = 0.6f) + androidx.compose.animation.fadeOut()) },
+                label = "access",
+            ) { isGranted ->
+            if (isGranted) {
                 Icon(Icons.Rounded.CheckCircle, stringResource(R.string.access_granted), tint = colors.primary)
             } else {
-                FilledTonalButton(onClick = { if (blocked) state.openSettings(access) else state.request(access) }, enabled = ready) {
+                FilledTonalButton(onClick = withTap { if (blocked) state.openSettings(access) else state.request(access) }, enabled = ready) {
                     Text(
                         stringResource(
                             when {
@@ -110,6 +117,7 @@ private fun AccessRow(index: Int, count: Int, access: Access, state: AccessState
                         ),
                     )
                 }
+            }
             }
         },
         enabled = ready,

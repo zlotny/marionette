@@ -1,6 +1,10 @@
 package dev.marionette.ui.settings
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
+import dev.marionette.ui.components.LocalSettingsScreen
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
@@ -50,6 +54,12 @@ object SettingsNavigation {
     object Conversation
 
     @Serializable
+    object Appearance
+
+    @Serializable
+    object Notifications
+
+    @Serializable
     object HoldPhrases
 
     @Serializable
@@ -71,14 +81,18 @@ object SettingsNavigation {
     object About
 }
 
+private inline fun <reified T : Any> NavGraphBuilder.screen(crossinline content: @Composable (NavBackStackEntry) -> Unit) {
+    composable<T> { entry -> CompositionLocalProvider(LocalSettingsScreen provides T::class) { content(entry) } }
+}
+
 fun NavGraphBuilder.settingsGraph(nav: NavHostController) {
-    composable<SettingsNavigation.Root> {
+    screen<SettingsNavigation.Root> {
         SettingsScreen(onBack = nav::navigateUp, onOpen = { nav.navigate(it) })
     }
-    composable<SettingsNavigation.Backend> { BackendScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Credentials> { CredentialsScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Instructions> { InstructionsScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Wake> {
+    screen<SettingsNavigation.Backend> { BackendScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Credentials> { CredentialsScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Instructions> { InstructionsScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Wake> {
         WakeScreen(
             onBack = nav::navigateUp,
             onOpenSensitivity = { nav.navigate(SettingsNavigation.WakeSensitivity) },
@@ -86,20 +100,22 @@ fun NavGraphBuilder.settingsGraph(nav: NavHostController) {
             onOpenActivations = { nav.navigate(SettingsNavigation.Activations) },
         )
     }
-    composable<SettingsNavigation.Activations> { ActivationsScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.VoiceTest> { VoiceTestScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.WakeSensitivity> { WakeSensitivityScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.StopPhrases> { StopPhrasesScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Recognition> { RecognitionScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Speech> { SpeechScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.AudioDevices> { AudioDevicesScreen(onBack = nav::navigateUp, onOpen = { nav.navigate(SettingsNavigation.AudioDevice(it)) }) }
-    composable<SettingsNavigation.AudioDevice> { entry -> AudioDeviceScreen(id = entry.toRoute<SettingsNavigation.AudioDevice>().id, onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Conversation> { ConversationScreen(onBack = nav::navigateUp, onOpenHoldPhrases = { nav.navigate(SettingsNavigation.HoldPhrases) }) }
-    composable<SettingsNavigation.HoldPhrases> { HoldPhrasesScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Context> { ContextScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Tools> { ToolsScreen(onBack = nav::navigateUp, onOpenPlaces = { nav.navigate(SettingsNavigation.Places) }) }
-    composable<SettingsNavigation.Places> { PlacesScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.Permissions> { PermissionsScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.ScreenControl> { ScreenControlScreen(onBack = nav::navigateUp) }
-    composable<SettingsNavigation.About> { AboutScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Activations> { ActivationsScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.VoiceTest> { VoiceTestScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.WakeSensitivity> { WakeSensitivityScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.StopPhrases> { StopPhrasesScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Recognition> { RecognitionScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Speech> { SpeechScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.AudioDevices> { AudioDevicesScreen(onBack = nav::navigateUp, onOpen = { nav.navigate(SettingsNavigation.AudioDevice(it)) }) }
+    screen<SettingsNavigation.AudioDevice> { entry -> AudioDeviceScreen(id = entry.toRoute<SettingsNavigation.AudioDevice>().id, onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Conversation> { ConversationScreen(onBack = nav::navigateUp, onOpenHoldPhrases = { nav.navigate(SettingsNavigation.HoldPhrases) }) }
+    screen<SettingsNavigation.Appearance> { AppearanceScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Notifications> { NotificationsScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.HoldPhrases> { HoldPhrasesScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Context> { ContextScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Tools> { ToolsScreen(onBack = nav::navigateUp, onOpenPlaces = { nav.navigate(SettingsNavigation.Places) }) }
+    screen<SettingsNavigation.Places> { PlacesScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Permissions> { PermissionsScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.ScreenControl> { ScreenControlScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.About> { AboutScreen(onBack = nav::navigateUp) }
 }

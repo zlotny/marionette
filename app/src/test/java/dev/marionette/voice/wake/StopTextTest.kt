@@ -27,4 +27,13 @@ class StopTextTest {
         assertFalse(StopText.matches("", labels, ignored))
         assertFalse(StopText.matches("Marioneta", labels, ignored))
     }
+
+    @Test
+    fun containsNeedsTheWholePhraseInOrder() {
+        val labels = listOf("Para, para")
+        assertTrue(StopText.contains("vale déjalo para para", labels, emptyList()))
+        assertTrue(StopText.contains("hacer esto para... para", labels, emptyList()))
+        assertFalse(StopText.contains("un texto largo para poder probar", labels, emptyList()))
+        assertFalse(StopText.contains("", labels, emptyList()))
+    }
 }

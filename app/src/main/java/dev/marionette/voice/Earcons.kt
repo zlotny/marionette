@@ -24,7 +24,7 @@ enum class Earcon(val notes: List<Pair<Double, Int>>, val gain: Double = 0.32, v
 }
 
 object Earcons {
-    private const val RATE = 24_000
+    private const val RATE = CueChannel.RATE
     private const val WIRELESS_GAIN = 2.5
     private const val WIRELESS_MAX_GAIN = 0.75
     private const val DECAY = 4.0

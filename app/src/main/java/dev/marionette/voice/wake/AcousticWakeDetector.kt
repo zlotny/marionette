@@ -22,13 +22,15 @@ class AcousticWakeDetector(
         var lastHit = Int.MIN_VALUE / 2
         var previous = FloatArray(template.size) { Float.POSITIVE_INFINITY }
         var beforePrevious = FloatArray(template.size) { Float.POSITIVE_INFINITY }
+        private var spare = FloatArray(template.size)
 
         fun push(frame: FloatArray): Float {
-            val column = FloatArray(template.size)
+            val column = spare
             for (i in template.indices) {
                 val cost = 1f - dot(template[i], frame)
                 column[i] = if (i == 0) cost else cost + minOf(column[i - 1], previous[i - 1], beforePrevious[i - 1])
             }
+            spare = beforePrevious
             beforePrevious = previous
             previous = column
             return column.last() / template.size
@@ -70,6 +72,8 @@ class AcousticWakeDetector(
 
     val stopArmed: Boolean get() = stopTracks.isNotEmpty()
 
+    @Volatile var bestStopScore = Float.POSITIVE_INFINITY
+
     fun stopThreshold(threshold: Float): Float = maxOf(threshold, STOP_THRESHOLD)
 
     fun stopScore(frames: List<FloatArray>): Float = stopTracks.minOfOrNull { track ->
@@ -108,10 +112,13 @@ class AcousticWakeDetector(
 
     private fun processHop(threshold: Float, listenForStop: Boolean, listenForWake: Boolean): Detection? {
         pending.copyInto(melInput, MEL_CONTEXT_SAMPLES, 0, HOP_SAMPLES)
-        val mel = embedder.mel(melInput)
+        embedder.melTail(
+            melInput,
+            keep = HOP_SAMPLES / 160,
+            frame = { if (melFrames.size >= SpeechEmbedder.WINDOW) melFrames.removeFirst() else FloatArray(SpeechEmbedder.MEL_BINS) },
+            sink = melFrames::addLast,
+        )
         melInput.copyInto(melInput, 0, HOP_SAMPLES, HOP_SAMPLES + MEL_CONTEXT_SAMPLES)
-        mel.takeLast(HOP_SAMPLES / 160).forEach { melFrames.addLast(it) }
-        while (melFrames.size > SpeechEmbedder.WINDOW) melFrames.removeFirst()
         val quiet = gate.isQuiet(pending, HOP_SAMPLES)
         quietHops = if (quiet) quietHops + 1 else 0
         loud.addLast(!quiet)
@@ -137,6 +144,7 @@ class AcousticWakeDetector(
         val stopScores = if (stopping) stopTracks.map { it.push(frame) } else emptyList()
         val wakeScore = wakeScores.minOrNull() ?: Float.POSITIVE_INFINITY
         val stopScore = stopScores.minOrNull() ?: Float.POSITIVE_INFINITY
+        if (stopScore < bestStopScore) bestStopScore = stopScore
         val stopVotes = votes(stopTracks, stopScores, stopThreshold(threshold))
         val wakeVotes = if (waking) votes(wakeTracks, wakeScores, threshold) else 0
         val stopHit = stopVotes > 0

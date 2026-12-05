@@ -16,6 +16,10 @@ datastore = "1.2.1"
 navigation = "2.10.2"
 playServicesLocation = "21.4.0"
 iconsExtended = "1.7.8"
+markdownRenderer = "0.46.0"
+mlkitSpeech = "1.0.0-alpha2"
+media3 = "1.11.1"
+mlkitPrompt = "1.0.0-beta5"
 splashscreen = "1.2.0"
 material3 = "1.5.0-beta01"
 tink = "1.23.0"
@@ -42,6 +46,10 @@ androidx-navigation-compose = { module = "androidx.navigation:navigation-compose
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastore" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "splashscreen" }
 compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended", version.ref = "iconsExtended" }
+media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
+mlkit-genai-speech = { module = "com.google.mlkit:genai-speech-recognition", version.ref = "mlkitSpeech" }
+mlkit-genai-prompt = { module = "com.google.mlkit:genai-prompt", version.ref = "mlkitPrompt" }
+markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }

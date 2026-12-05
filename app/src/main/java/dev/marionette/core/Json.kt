@@ -30,6 +30,8 @@ fun JsonElement?.obj(): JsonObject? = this as? JsonObject
 
 fun JsonElement?.arr(): JsonArray? = this as? JsonArray
 
+fun JsonObject.strings(key: String): List<String> = this[key].arr()?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
+
 fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
 
 fun isJsonObject(text: String): Boolean =

@@ -1,5 +1,10 @@
 package dev.marionette.ui.settings
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
 import kotlinx.coroutines.launch
 import dev.marionette.voice.Earcons
 import dev.marionette.voice.Earcon
@@ -9,6 +14,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
+import dev.marionette.settings.SilenceButton
+import dev.marionette.voice.stt.GeminiOnDevice
+import dev.marionette.voice.stt.OnDeviceState
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -83,6 +96,9 @@ import kotlin.math.roundToInt
 fun RecognitionScreen(onBack: () -> Unit) {
     val settings by MarionetteApp.graph.settings.settings.collectAsStateWithLifecycle()
     val parakeet by Parakeet.state.collectAsStateWithLifecycle()
+    val gemini by GeminiOnDevice.speech.collectAsStateWithLifecycle()
+    val nano by GeminiOnDevice.cleanup.collectAsStateWithLifecycle()
+    LaunchedEffect(settings.language) { GeminiOnDevice.refresh(settings.language) }
 
     SettingsScaffold(title = stringResource(R.string.voice_group_recognition), onBack = onBack) {
         item {
@@ -105,6 +121,18 @@ fun RecognitionScreen(onBack: () -> Unit) {
                         onClick = {
                             updateSettings { it.copy(sttEngine = SttEngine.PARAKEET) }
                             if (parakeet == ModelState.Missing) Parakeet.model.download()
+                        },
+                    )
+                }
+                if (gemini != OnDeviceState.UNAVAILABLE) item { i, n ->
+                    RadioCardRow(
+                        i, n,
+                        headline = stringResource(R.string.voice_engine_gemini),
+                        supporting = stringResource(R.string.voice_engine_gemini_body) + "\n" + onDeviceLabel(gemini),
+                        selected = settings.sttEngine == SttEngine.GEMINI,
+                        onClick = {
+                            updateSettings { it.copy(sttEngine = SttEngine.GEMINI) }
+                            if (gemini == OnDeviceState.DOWNLOADABLE) GeminiOnDevice.downloadSpeech(settings.language)
                         },
                     )
                 }
@@ -181,6 +209,25 @@ fun RecognitionScreen(onBack: () -> Unit) {
             }
         }
         item { SettingsNote(stringResource(R.string.voice_languages_note)) }
+        if (nano != OnDeviceState.UNAVAILABLE) {
+            item {
+                SettingsGroup(null) {
+                    item { i, n ->
+                        SwitchRow(
+                            i, n,
+                            headline = stringResource(R.string.voice_cleanup),
+                            supporting = stringResource(R.string.voice_cleanup_body) + "\n" + onDeviceLabel(nano),
+                            checked = settings.sttCleanup,
+                            leading = { SettingsIcon(Icons.Rounded.AutoFixHigh) },
+                            onCheckedChange = { on ->
+                                updateSettings { it.copy(sttCleanup = on) }
+                                if (on && nano == OnDeviceState.DOWNLOADABLE) GeminiOnDevice.downloadCleanup(settings.language)
+                            },
+                        )
+                    }
+                }
+            }
+        }
         item {
             SettingsGroup(null) {
                 item { i, n ->
@@ -199,6 +246,17 @@ fun RecognitionScreen(onBack: () -> Unit) {
 }
 
 @Composable
+private fun onDeviceLabel(state: OnDeviceState): String = stringResource(
+    when (state) {
+        OnDeviceState.CHECKING -> R.string.on_device_checking
+        OnDeviceState.UNAVAILABLE -> R.string.on_device_unavailable
+        OnDeviceState.DOWNLOADABLE -> R.string.on_device_downloadable
+        OnDeviceState.DOWNLOADING -> R.string.on_device_downloading
+        OnDeviceState.AVAILABLE -> R.string.on_device_ready
+    },
+)
+
+@Composable
 fun ModelRow(index: Int, count: Int, title: String, model: ModelDownload, state: ModelState, onDelete: () -> Unit) {
     val size = megabytes(model.totalBytes)
     SettingsRow(
@@ -214,7 +272,11 @@ fun ModelRow(index: Int, count: Int, title: String, model: ModelDownload, state:
         trailing = {
             when (state) {
                 ModelState.Missing, is ModelState.Failed -> TextButton(onClick = model::download) { Text(stringResource(R.string.model_download)) }
-                is ModelState.Downloading -> TextButton(onClick = model::cancel) { Text(stringResource(R.string.model_cancel)) }
+                is ModelState.Downloading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    val fraction by animateFloatAsState((state.bytes.toFloat() / model.totalBytes.coerceAtLeast(1)).coerceIn(0f, 1f), label = "download")
+                    CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                    TextButton(onClick = model::cancel) { Text(stringResource(R.string.model_cancel)) }
+                }
                 ModelState.Ready -> TextButton(onClick = onDelete) { Text(stringResource(R.string.model_delete)) }
             }
         },
@@ -372,7 +434,7 @@ fun SpeechScreen(onBack: () -> Unit) {
                                             }
                                         }
                                     }) {
-                                        Icon(if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, stringResource(if (playing) R.string.voice_preview_stop else R.string.voice_preview_play))
+                                        Crossfade(playing, label = "preview") { on -> Icon(if (on) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, stringResource(if (on) R.string.voice_preview_stop else R.string.voice_preview_play)) }
                                     }
                                 },
                             )
@@ -491,6 +553,41 @@ fun ConversationScreen(onBack: () -> Unit, onOpenHoldPhrases: () -> Unit) {
                         checked = settings.warmOnWake,
                         leading = { SettingsIcon(Icons.Rounded.Bolt) },
                         onCheckedChange = { on -> updateSettings { it.copy(warmOnWake = on) } },
+                    )
+                }
+            }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.voice_silence_buttons)) {
+                listOf(
+                    Triple(SilenceButton.POWER, R.string.voice_silence_power, Icons.Rounded.PowerSettingsNew),
+                    Triple(SilenceButton.VOLUME_UP, R.string.voice_silence_volume_up, Icons.AutoMirrored.Rounded.VolumeUp),
+                    Triple(SilenceButton.VOLUME_DOWN, R.string.voice_silence_volume_down, Icons.AutoMirrored.Rounded.VolumeDown),
+                ).forEachIndexed { index, (button, label, icon) ->
+                    item { i, n ->
+                        SwitchRow(
+                            i, n,
+                            headline = stringResource(label),
+                            supporting = if (index == 0) stringResource(R.string.voice_silence_buttons_body, agentName()) else null,
+                            checked = button in settings.silenceButtons,
+                            leading = { SettingsIcon(icon) },
+                            onCheckedChange = { on -> updateSettings { it.copy(silenceButtons = if (on) it.silenceButtons + button else it.silenceButtons - button) } },
+                        )
+                    }
+                }
+            }
+        }
+        item { SettingsNote(stringResource(R.string.voice_silence_volume_note)) }
+        item {
+            SettingsGroup(null) {
+                item { i, n ->
+                    SwitchRow(
+                        i, n,
+                        headline = stringResource(R.string.settings_enter_sends),
+                        supporting = stringResource(R.string.settings_enter_sends_body),
+                        checked = settings.enterSends,
+                        leading = { SettingsIcon(Icons.AutoMirrored.Rounded.KeyboardReturn) },
+                        onCheckedChange = { on -> updateSettings { it.copy(enterSends = on) } },
                     )
                 }
             }

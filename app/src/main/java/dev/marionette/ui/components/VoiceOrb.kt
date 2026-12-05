@@ -36,7 +36,7 @@ fun VoiceOrb(modifier: Modifier = Modifier, size: Dp = 160.dp, listening: Boolea
     val running = active && !motion.reduced
     LaunchedEffect(running, motion.calm) {
         if (!running) return@LaunchedEffect
-        val minFrame = if (motion.calm) CALM_FRAME_NANOS else FRAME_NANOS
+        val minFrame = if (motion.calm) Motion.CALM_FRAME_NANOS else FRAME_NANOS
         var last = withFrameNanos { it }
         while (true) {
             withFrameNanos { now ->
@@ -81,4 +81,3 @@ fun VoiceOrb(modifier: Modifier = Modifier, size: Dp = 160.dp, listening: Boolea
 private const val DEGREES_PER_SECOND = 40f
 private const val BREATH_SECONDS = 4.8f
 private const val FRAME_NANOS = 16_000_000L
-private const val CALM_FRAME_NANOS = 33_000_000L

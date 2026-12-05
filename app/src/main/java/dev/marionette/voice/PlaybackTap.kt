@@ -11,6 +11,7 @@ class PlaybackTap(seconds: Int = SECONDS) {
     private var endedAt = 0L
     private var position = 0.0
     private var last = 0f
+    private var cursor = -1L
 
     @Synchronized
     fun start(rate: Int, headFrames: () -> Long) {
@@ -59,6 +60,25 @@ class PlaybackTap(seconds: Int = SECONDS) {
         return FloatArray((to - from).toInt()) { ring[((from + it) % ring.size).toInt()] }
     }
 
+    @Synchronized
+    fun reference(out: ShortArray, count: Int, now: Long = System.currentTimeMillis()): Boolean {
+        val provider = head
+        if (provider == null && now - endedAt > TAIL_MILLIS) {
+            cursor = -1L
+            return false
+        }
+        val played = provider?.let { trackBase + runCatching { it() }.getOrDefault(0L) * AudioSpec.SAMPLE_RATE / trackRate.coerceAtLeast(1) } ?: written
+        val target = played - count
+        if (cursor < 0 || (provider != null && kotlin.math.abs(cursor - target) > RESYNC_SAMPLES)) cursor = target
+        val oldest = written - ring.size + 1
+        for (i in 0 until count) {
+            val at = cursor + i
+            out[i] = if (at < 0 || at < oldest || at >= written) 0 else ring[(at % ring.size).toInt()].toInt().coerceIn(-32768, 32767).toShort()
+        }
+        cursor += count
+        return true
+    }
+
     private fun sample(bytes: ByteArray, index: Int): Float =
         ((bytes[2 * index + 1].toInt() shl 8) or (bytes[2 * index].toInt() and 0xFF)).toShort().toFloat()
 
@@ -66,5 +86,6 @@ class PlaybackTap(seconds: Int = SECONDS) {
         const val SECONDS = 5
         const val TAIL_MILLIS = 1_500L
         const val MIN_SAMPLES = AudioSpec.SAMPLE_RATE
+        const val RESYNC_SAMPLES = AudioSpec.SAMPLE_RATE * 30 / 1000
     }
 }

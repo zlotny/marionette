@@ -1,5 +1,7 @@
 package dev.marionette.ui.settings
 
+import dev.marionette.ui.components.SettingsPanel
+import androidx.compose.animation.animateContentSize
 import dev.marionette.ui.components.settingsPanelColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -149,8 +151,8 @@ private fun StopEnrollment(draft: StopDraft, onLabel: (String) -> Unit, onClose:
         onDone = onClose,
     )
 
-    Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor(), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    SettingsPanel(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (voice.phase == VoicePhase.ENROLLING || guided.saving || guided.active) {
                 GuidedEnrollmentContent(guided, draft.label)
                 return@Column
@@ -203,7 +205,7 @@ private fun StopTest(lastStopAt: Long) {
             heard = false
         }
     }
-    Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor(), modifier = Modifier.fillMaxWidth()) {
+    SettingsPanel(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AnimatedContent(
                 targetState = heard,
@@ -216,11 +218,13 @@ private fun StopTest(lastStopAt: Long) {
                     Icon(Icons.Rounded.Mic, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(
-                stringResource(if (heard) R.string.wake_heard else R.string.stop_test_prompt),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
+            AnimatedContent(heard, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "heard") { on ->
+                Text(
+                    stringResource(if (on) R.string.wake_heard else R.string.stop_test_prompt),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

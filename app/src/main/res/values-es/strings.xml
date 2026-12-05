@@ -10,7 +10,6 @@
     <string name="confirm_generic">%1$s. ¿Lo hago?</string>
     <string name="confirm_call">¿Llamo a %1$s?</string>
     <string name="confirm_sms">¿Envío \"%1$s\" a %2$s?</string>
-    <string name="confirm_reply">¿Respondo \"%1$s\"?</string>
     <string name="confirm_reply_to">¿Respondo \"%1$s\" a %2$s?</string>
     <string name="confirm_message">¿Envío \"%1$s\" a %2$s por %3$s?</string>
     <string name="confirm_photo">¿Envío la foto a %1$s por %2$s?</string>
@@ -20,7 +19,6 @@
     <string name="error_backend_auth">Tu agente ha rechazado la clave. Revísala en Ajustes, Modelo y conexión.</string>
     <string name="error_backend_rate_limit">Tu agente está saturado. Inténtalo de nuevo en un momento.</string>
     <string name="error_backend">Tu agente no ha podido responder. Inténtalo de nuevo o abre la app para ver los detalles.</string>
-    <string name="error_network">No puedo conectar con tu agente. Revisa la conexión a internet.</string>
     <string name="error_generic">Algo ha fallado. Inténtalo de nuevo.</string>
     <string name="error_mic_permission">Hace falta permiso para el micrófono.</string>
     <string name="error_mic_unavailable">El micrófono no está disponible.</string>
@@ -43,6 +41,14 @@
     <string name="action_turn_off">Apagar</string>
     <string name="tool_web_search">Búsqueda web</string>
     <string name="tool_web_fetch">Leer página</string>
+    <string name="tool_skill">Skill</string>
+    <string name="tool_learn_skill">Aprender skill</string>
+    <string name="tool_read_file">Leer archivo</string>
+    <string name="tool_list_files">Listar archivos</string>
+    <string name="tool_exec">Comando</string>
+    <string name="tool_edit_file">Editar archivo</string>
+    <string name="tool_history">Historial</string>
+    <string name="tool_memory">Memoria</string>
     <string name="tool_find_places">Buscar sitios</string>
     <string name="tool_navigate">Navegar</string>
     <string name="tool_stop_navigation">Parar navegación</string>
@@ -277,7 +283,6 @@
     <string name="action_delete">Borrar</string>
     <string name="state_on">Activado</string>
     <string name="state_off">Desactivado</string>
-    <string name="unit_ms">%1$d ms</string>
     <string name="unit_s">%1$d s</string>
     <string name="unit_min">%1$d min</string>
     <string name="unit_h">%1$d h</string>
@@ -654,7 +659,7 @@
     <string name="send_context_body">La hora, la ubicación y el estado del móvil van con cada petición.</string>
     <string name="agent_setup_title">Configura tu agente</string>
     <string name="agent_setup_body">Marionette no le dice a tu agente cómo comportarse. Para que funcione bien por voz, añade algo así a las instrucciones de tu agente:</string>
-    <string name="agent_snippet">Cuando te hablo a través de la app Marionette en mi móvil Android, tus respuestas se leen en voz alta, así que contesta en una o dos frases cortas, sin listas, markdown, enlaces ni emojis. Estas peticiones incluyen herramientas del móvil: úsalas para actuar en el móvil en vez de describir qué hacer. Si una herramienta dice que hay que desbloquear el móvil, pídeme que lo desbloquee. Cuando haya un bloque de contexto del móvil, úsalo en vez de preguntarme.</string>
+    <string name="agent_snippet">Cuando te hablo a través de la app Marionette en mi móvil Android, cada mensaje empieza con un bloque de contexto del móvil. Su línea input dice cómo lo envié. Con input: voice, tu respuesta se lee en voz alta, así que contesta en una o dos frases cortas, sin listas, markdown, enlaces ni emojis, y trata mis palabras como una transcripción de voz con errores. Con input: typed, leo tu respuesta en el chat: contesta como lo harías normalmente, con markdown, tablas, listas y cifras cuando ayuden. Estas peticiones incluyen herramientas del móvil: úsalas para actuar en el móvil en vez de describir qué hacer. Si una herramienta dice que hay que desbloquear el móvil, pídeme que lo desbloquee. Usa el contexto del móvil en vez de preguntarme.</string>
     <string name="settings_group_app">App</string>
     <string name="settings_credentials">Claves y cuentas</string>
     <string name="credentials_intro">Cada servicio tiene una sola clave. Todas las funciones que usan ese servicio la comparten.</string>
@@ -924,4 +929,27 @@
     <string name="attach_clipboard">Pegar del portapapeles</string>
     <string name="attach_remove">Quitar</string>
     <string name="attach_photo_label">Foto</string>
+    <string name="tool_ask_user">Preguntar con opciones</string>
+    <string name="tool_ask_user_desc">En chats escritos, hacerte una pregunta con botones para elegir.</string>
+    <string name="activity_ask_user">Preguntó: %1$s</string>
+    <string name="tool_suggest_replies">Respuestas sugeridas</string>
+    <string name="tool_suggest_replies_desc">En chats escritos, ofrecer respuestas cortas que puedes tocar para enviar.</string>
+    <string name="activity_suggest_replies">Respuestas sugeridas</string>
+    <string name="tool_draft_message">Borradores de mensajes</string>
+    <string name="tool_draft_message_desc">En chats escritos, redactar borradores que puedes editar, copiar, compartir o enviar.</string>
+    <string name="tool_show_places">Tarjetas de lugares</string>
+    <string name="tool_show_places_desc">En chats escritos, mostrar lugares con botones para ir, llamar o abrir el mapa.</string>
+    <string name="tool_show_steps">Guías paso a paso</string>
+    <string name="tool_show_steps_desc">En chats escritos, mostrar instrucciones para seguir paso a paso.</string>
+    <string name="tool_show_recipe">Recetas</string>
+    <string name="tool_show_recipe_desc">En chats escritos, mostrar recetas con raciones ajustables y temporizadores.</string>
+    <string name="tool_show_checklist">Listas de tareas</string>
+    <string name="tool_show_checklist_desc">En chats escritos, mostrar listas que puedes ir marcando.</string>
+    <string name="tool_show_quiz">Tests y tarjetas</string>
+    <string name="tool_show_quiz_desc">En chats escritos, ponerte a prueba con tests o tarjetas de estudio.</string>
+    <string name="tool_show_translation">Traducciones</string>
+    <string name="tool_show_translation_desc">En chats escritos, mostrar traducciones que puedes copiar o escuchar.</string>
+    <string name="tool_show_links">Tarjetas de enlaces</string>
+    <string name="tool_show_links_desc">En chats escritos, mostrar páginas web como tarjetas que puedes abrir.</string>
+    <string name="category_chat">Chat escrito</string>
 </resources>

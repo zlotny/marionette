@@ -1,5 +1,13 @@
 package dev.marionette.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -300,16 +308,21 @@ private fun TrainingCard(voice: VoiceStatus) {
             Text(stringResource(R.string.wake_training_intro, agentName()), style = MaterialTheme.typography.bodyLarge)
             steps.forEach { (done, label) ->
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(
-                        if (done) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                        null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
+                    val stepTint by animateColorAsState(if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer, label = "step")
+                    AnimatedContent(done, transitionSpec = { (scaleIn(initialScale = 0.4f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.4f) + fadeOut()) }, label = "stepIcon") { isDone ->
+                        Icon(
+                            if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            null,
+                            modifier = Modifier.size(20.dp),
+                            tint = stepTint,
+                        )
+                    }
                     Text(label, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            Text(stringResource(next), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            AnimatedContent(next, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "next") { hint ->
+                Text(stringResource(hint), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
         }
     }
 }

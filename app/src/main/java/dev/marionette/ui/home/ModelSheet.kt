@@ -1,5 +1,14 @@
 package dev.marionette.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -130,11 +138,13 @@ fun ModelSheet(picker: ModelPicker, settings: AppSettings, chat: Chat, onOpenBac
                     if (paired) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp).toggleable(asDefault, role = Role.Switch) { asDefault = it }.padding(vertical = 8.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.model_sheet_new_chats), style = MaterialTheme.typography.bodyLarge)
+                            AnimatedContent(asDefault, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "newChats") { on ->
                             Text(
-                                stringResource(if (asDefault) R.string.model_sheet_new_chats_on else R.string.model_sheet_new_chats_off),
+                                stringResource(if (on) R.string.model_sheet_new_chats_on else R.string.model_sheet_new_chats_off),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            }
                         }
                         Switch(checked = asDefault, onCheckedChange = null)
                     }
@@ -170,11 +180,12 @@ fun ModelSheet(picker: ModelPicker, settings: AppSettings, chat: Chat, onOpenBac
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(stringResource(R.string.model_all), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                    Icon(if (browsing) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = MaterialTheme.colorScheme.primary)
+                    val turn by animateFloatAsState(if (browsing) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "browse")
+                    Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.primary)
                 }
             }
             if (browsing) {
-                item {
+                item(key = "search") {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
@@ -182,25 +193,25 @@ fun ModelSheet(picker: ModelPicker, settings: AppSettings, chat: Chat, onOpenBac
                         placeholder = { Text(stringResource(R.string.model_search)) },
                         singleLine = true,
                         shape = RoundedCornerShape(28.dp),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+                        modifier = Modifier.animateItem().fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
                     )
                 }
                 when (val list = models) {
-                    ModelList.Loading, ModelList.Idle -> item {
-                        Column(Modifier.padding(24.dp)) {
+                    ModelList.Loading, ModelList.Idle -> item(key = "loading") {
+                        Column(Modifier.animateItem().padding(24.dp)) {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Spacer(Modifier.size(8.dp))
                             Text(stringResource(R.string.model_loading), style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    is ModelList.Failed -> item {
-                        Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    is ModelList.Failed -> item(key = "failed") {
+                        Column(Modifier.animateItem().padding(horizontal = 24.dp, vertical = 8.dp)) {
                             Notice(stringResource(R.string.model_load_failed) + "\n" + list.message)
                             TextButton(onClick = picker::load) { Text(stringResource(R.string.thinking_check_again)) }
                         }
                     }
                     else -> {
-                        if (filtered.isEmpty()) item { Text(stringResource(R.string.model_none_found), Modifier.padding(24.dp), style = MaterialTheme.typography.bodyMedium) }
+                        if (filtered.isEmpty()) item(key = "none") { Text(stringResource(R.string.model_none_found), Modifier.animateItem().padding(24.dp), style = MaterialTheme.typography.bodyMedium) }
                         items(filtered, key = { "all-${it.ref}" }, contentType = { "model" }) { option ->
                             ModelRow(option.label, option.ref, usage(option.ref), option.ref == choice.model, Modifier.animateItem()) {
                                 picker.selectModel(option.ref, asDefault)
@@ -235,7 +246,9 @@ fun ModelSheet(picker: ModelPicker, settings: AppSettings, chat: Chat, onOpenBac
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    when (val state = sync) {
+                    AnimatedContent(sync, contentKey = { it::class }, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "sync") { state ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (state) {
                         ThinkingSync.Applying -> LinearProgressIndicator(Modifier.fillMaxWidth())
                         is ThinkingSync.NeedsApproval -> {
                             Notice(stringResource(R.string.thinking_approval_body))
@@ -244,6 +257,8 @@ fun ModelSheet(picker: ModelPicker, settings: AppSettings, chat: Chat, onOpenBac
                         }
                         is ThinkingSync.Failed -> Notice(stringResource(R.string.thinking_failed) + "\n" + state.message)
                         ThinkingSync.Idle -> Unit
+                    }
+                    }
                     }
                 }
             }
@@ -277,7 +292,9 @@ private fun ModelRow(title: String, subtitle: String, detail: String?, selected:
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            androidx.compose.animation.AnimatedVisibility(selected, enter = scaleIn(initialScale = 0.4f) + fadeIn(), exit = scaleOut(targetScale = 0.4f) + fadeOut()) {
+                Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }

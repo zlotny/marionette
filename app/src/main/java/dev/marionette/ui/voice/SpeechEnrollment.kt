@@ -1,5 +1,15 @@
 package dev.marionette.ui.voice
 
+import dev.marionette.ui.components.SettingsPanel
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import dev.marionette.ui.components.settingsPanelColor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -82,15 +92,22 @@ fun SpeechEnrollment(modifier: Modifier = Modifier) {
     }
     BackHandler(enabled = reading) {}
 
-    Surface(shape = RoundedCornerShape(28.dp), color = settingsPanelColor(), modifier = modifier.fillMaxWidth()) {
+    SettingsPanel(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.wake_speech_title), style = MaterialTheme.typography.titleLarge)
-            when {
-                reading && progress >= 1f -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val stage = when {
+                reading && progress >= 1f -> 2
+                reading -> 1
+                else -> 0
+            }
+            AnimatedContent(stage, transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) }, label = "speech") { shown ->
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (shown) {
+                2 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LoadingIndicator(Modifier.size(40.dp))
                     Text(stringResource(R.string.wake_saving), style = MaterialTheme.typography.titleMedium)
                 }
-                reading -> {
+                1 -> {
                     Text(
                         stringResource(R.string.wake_speech_reading, ((1f - progress) * SPEECH_SECONDS).toInt()),
                         style = MaterialTheme.typography.labelLarge,
@@ -115,18 +132,20 @@ fun SpeechEnrollment(modifier: Modifier = Modifier) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (voice.speechRecordings > 0) {
+                    AnimatedVisibility(voice.speechRecordings > 0, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
                             stringResource(R.string.wake_speech_status, voice.speechRecordings, voice.usableTemplates, voice.templateCount),
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        if (voice.usableTemplates < 2) {
+                        AnimatedVisibility(voice.usableTemplates < 2, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                             Text(
                                 stringResource(R.string.wake_speech_few_active),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
+                      }
                     }
                     FilledTonalButton(
                         onClick = {
@@ -138,9 +157,13 @@ fun SpeechEnrollment(modifier: Modifier = Modifier) {
                     ) {
                         Icon(Icons.Rounded.RecordVoiceOver, null)
                         Spacer(Modifier.size(8.dp))
-                        Text(stringResource(if (voice.speechRecordings > 0) R.string.wake_speech_again else R.string.wake_speech_start))
+                        AnimatedContent(voice.speechRecordings > 0, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "speechLabel") { again ->
+                            Text(stringResource(if (again) R.string.wake_speech_again else R.string.wake_speech_start))
+                        }
                     }
                 }
+            }
+            }
             }
         }
     }

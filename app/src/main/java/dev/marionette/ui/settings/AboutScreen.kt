@@ -1,5 +1,6 @@
 package dev.marionette.ui.settings
 
+import androidx.annotation.StringRes
 import kotlinx.coroutines.launch
 import dev.marionette.ui.components.SwitchRow
 import dev.marionette.ui.components.PuppetMark
@@ -39,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.marionette.BuildConfig
 import dev.marionette.R
+import dev.marionette.ui.openUrl
 import dev.marionette.ui.components.SettingsGroup
 import dev.marionette.ui.components.SettingsIcon
 import dev.marionette.ui.components.SettingsRow
@@ -55,7 +57,7 @@ fun AboutScreen(onBack: () -> Unit) {
     val checking by updates.enabled.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var licenses by remember { mutableStateOf(false) }
-    val open = { url: String -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }; Unit }
+    val open = { url: String -> context.openUrl(url); Unit }
     SettingsScaffold(title = stringResource(R.string.settings_about), onBack = onBack) {
         item {
             Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -108,7 +110,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         headline = stringResource(R.string.about_source),
                         supporting = SOURCE_URL.removePrefix("https://"),
                         leading = { SettingsIcon(Icons.Rounded.Code) },
-                        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) } },
+                        onClick = { open(SOURCE_URL) },
                     )
                 }
             }
@@ -151,10 +153,11 @@ fun AboutScreen(onBack: () -> Unit) {
             title = { Text(stringResource(R.string.about_licenses)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LICENSES.forEach { (name, license) ->
+                    LICENSES.forEach { entry ->
                         Column {
-                            Text(name, style = MaterialTheme.typography.titleSmall)
-                            Text(license, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(entry.name, style = MaterialTheme.typography.titleSmall)
+                            val text = listOfNotNull(entry.license.ifEmpty { null }, entry.note?.let { stringResource(it) }).joinToString(" ")
+                            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -165,17 +168,24 @@ fun AboutScreen(onBack: () -> Unit) {
 
 const val PRIVACY_URL = "https://marionette.ndrs.es/privacy.html"
 
+private class License(val name: String, val license: String, @StringRes val note: Int? = null)
+
 private val LICENSES = listOf(
-    "Marionette" to "Source code under the license in its repository.",
-    "ONNX Runtime" to "MIT License, Microsoft.",
-    "openWakeWord models" to "Apache License 2.0, David Scripka.",
-    "Silero VAD" to "MIT License, Silero Team.",
-    "Parakeet TDT 0.6B v3" to "CC BY 4.0, NVIDIA. Downloaded on request.",
-    "Phonon 40M multilingual" to "CC BY-NC 4.0, Gradium. Downloaded on request.",
-    "Geist font" to "SIL Open Font License 1.1, Vercel.",
-    "OkHttp" to "Apache License 2.0, Square.",
-    "Kotlin, kotlinx" to "Apache License 2.0, JetBrains.",
-    "AndroidX and Jetpack Compose" to "Apache License 2.0, Google.",
-    "OpenStreetMap data (Photon, Nominatim, Overpass)" to "ODbL, OpenStreetMap contributors.",
+    License("Marionette", "", R.string.license_source),
+    License("ONNX Runtime", "MIT License, Microsoft."),
+    License("WebRTC Audio Processing", "BSD 3-Clause License, The WebRTC project authors."),
+    License("Abseil", "Apache License 2.0, Google."),
+    License("openWakeWord models", "Apache License 2.0, David Scripka."),
+    License("Silero VAD", "MIT License, Silero Team."),
+    License("Parakeet TDT 0.6B v3", "CC BY 4.0, NVIDIA.", R.string.license_downloaded),
+    License("Phonon 40M multilingual", "CC BY-NC 4.0, Gradium.", R.string.license_downloaded),
+    License("Geist font", "SIL Open Font License 1.1, Vercel."),
+    License("OkHttp", "Apache License 2.0, Square."),
+    License("JNA", "Apache License 2.0, JNA authors."),
+    License("Kotlin, kotlinx", "Apache License 2.0, JetBrains."),
+    License("AndroidX, Jetpack Compose, Media3", "Apache License 2.0, Google."),
+    License("Multiplatform Markdown Renderer", "Apache License 2.0, Mike Penz."),
+    License("ML Kit GenAI", "ML Kit Terms of Service, Google."),
+    License("OpenStreetMap data (Photon, Nominatim, Overpass)", "ODbL, OpenStreetMap contributors."),
 )
 

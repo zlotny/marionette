@@ -7,6 +7,7 @@ import dev.marionette.core.await
 import dev.marionette.core.obj
 import dev.marionette.core.parseObject
 import dev.marionette.core.string
+import dev.marionette.core.strings
 import dev.marionette.llm.toLlmException
 import dev.marionette.settings.AppSettings
 import dev.marionette.settings.TtsCloud
@@ -63,7 +64,6 @@ class SpeechStream {
 data class SpeechModel(val id: String, val name: String, val voices: List<String>, val usdPerHour: Double? = null)
 
 object CloudSpeech {
-    private val JSON = "application/json".toMediaType()
     private const val FIRST_CHUNK = 160
     private const val CHUNK = 600
     private const val SAMPLE_RATE = 24_000
@@ -80,7 +80,7 @@ object CloudSpeech {
         val request = Request.Builder()
             .url("${voice.baseUrl.trimEnd('/')}/audio/speech")
             .header("Authorization", "Bearer ${voice.key}")
-            .post(AppJson.encodeToString(JsonObject.serializer(), requestBody(voice, text)).toRequestBody(JSON))
+            .post(AppJson.encodeToString(JsonObject.serializer(), requestBody(voice, text)).toRequestBody(Http.JSON))
             .build()
         try {
             client.newCall(request).await().use { response ->
@@ -123,7 +123,7 @@ object CloudSpeech {
         SpeechModel(
             id,
             model.string("name") ?: id,
-            model["supported_voices"].arr().orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+            model.strings("supported_voices"),
             VoiceModelCatalog.ttsUsdPerHour(pricing?.string("prompt")?.toDoubleOrNull(), pricing?.string("completion")?.toDoubleOrNull()),
         )
     }

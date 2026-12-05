@@ -12,6 +12,15 @@ object StopText {
         return labels.any { label -> collapse(words(label).filter { it !in skip }).let { it.isNotEmpty() && it == heard } }
     }
 
+    fun contains(transcript: String, labels: List<String>, ignored: List<String>): Boolean {
+        val skip = ignored.flatMap(::words).toSet()
+        val heard = words(transcript).filter { it !in skip }
+        return labels.any { label ->
+            val phrase = words(label).filter { it !in skip }
+            phrase.isNotEmpty() && heard.windowed(phrase.size).any { it == phrase }
+        }
+    }
+
     fun words(text: String): List<String> =
         Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "")

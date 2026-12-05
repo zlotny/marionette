@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -24,6 +25,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -48,6 +53,19 @@ fun SettingsScaffold(
         flingAnimationSpec = rememberSplineBasedDecay(),
     )
     val direction = LocalLayoutDirection.current
+    val list = rememberLazyListState()
+    val screen = LocalSettingsScreen.current
+    val target = SearchHighlight.target
+    LaunchedEffect(target, screen) {
+        if (target == null || target.screen != screen) return@LaunchedEffect
+        delay(SEARCH_STEP_DELAY_MILLIS)
+        while (SearchHighlight.target == target && list.canScrollForward) {
+            scroll.state.heightOffset = scroll.state.heightOffsetLimit
+            list.animateScrollBy(list.layoutInfo.viewportSize.height * 0.7f)
+            delay(SEARCH_STEP_DELAY_MILLIS)
+        }
+        if (SearchHighlight.target == target) SearchHighlight.clear()
+    }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -71,6 +89,7 @@ fun SettingsScaffold(
     ) { padding ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
+                state = list,
                 modifier = Modifier.widthIn(max = Space.readable).fillMaxSize().imePadding(),
                 contentPadding = PaddingValues(
                     start = padding.calculateStartPadding(direction) + Space.l,
@@ -79,8 +98,33 @@ fun SettingsScaffold(
                     bottom = padding.calculateBottomPadding() + Space.xxl,
                 ),
                 verticalArrangement = Arrangement.spacedBy(spacing),
-                content = content,
+                content = { AnimatedItems(this).content() },
             )
         }
     }
 }
+
+private const val SEARCH_STEP_DELAY_MILLIS = 120L
+
+private class AnimatedItems(private val base: LazyListScope) : LazyListScope {
+    private var next = 0
+
+    private fun auto(key: Any?): Any = key ?: "auto-${next++}"
+
+    override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
+        base.item(auto(key), contentType) { Box(Modifier.animateItem()) { content() } }
+    }
+
+    override fun items(count: Int, key: ((Int) -> Any)?, contentType: (Int) -> Any?, itemContent: @Composable LazyItemScope.(Int) -> Unit) {
+        val start = next
+        next += count
+        base.items(count, key ?: { "auto-${start + it}" }, contentType) { index -> Box(Modifier.animateItem()) { itemContent(index) } }
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun stickyHeader(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
+        base.stickyHeader(auto(key), contentType) { content() }
+    }
+
+}
+

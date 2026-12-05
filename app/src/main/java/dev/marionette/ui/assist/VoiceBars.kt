@@ -26,7 +26,6 @@ import kotlin.math.min
 import kotlin.math.sin
 
 private val SHAPE = floatArrayOf(0.4f, 0.73f, 1f, 0.73f, 0.4f)
-private const val CALM_FRAME_NANOS = 33_000_000L
 
 @Composable
 fun VoiceBars(mode: OrbMode, modifier: Modifier = Modifier, size: Dp = 56.dp) {
@@ -45,7 +44,7 @@ fun VoiceBars(mode: OrbMode, modifier: Modifier = Modifier, size: Dp = 56.dp) {
         while (true) {
             withFrameNanos { now ->
                 val dt = now - last
-                if (dt >= if (motion.calm) CALM_FRAME_NANOS else 0L) {
+                if (dt >= motion.minFrameNanos) {
                     seconds.floatValue += min(dt, 50_000_000L) / 1e9f
                     last = now
                 }

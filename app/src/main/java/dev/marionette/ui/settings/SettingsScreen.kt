@@ -1,6 +1,8 @@
 package dev.marionette.ui.settings
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cloud
@@ -18,8 +20,30 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
+import dev.marionette.ui.components.settingsPanelColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalResources
+import dev.marionette.ui.components.SearchHighlight
+import dev.marionette.ui.components.SettingsNote
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -60,8 +84,40 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
     val off = stringResource(R.string.state_off)
     val on = stringResource(R.string.state_on)
 
+    var query by rememberSaveable { mutableStateOf("") }
+    val resources = LocalResources.current
+    val results = remember(query, resources) { SettingsIndex.search(query) { resources.getString(it) } }
+
     SettingsScaffold(title = stringResource(R.string.settings_title), onBack = onBack) {
-        item {
+        item { SettingsSearchField(query, onQuery = { query = it }) }
+        if (query.isNotBlank()) {
+            item(key = "results") {
+                if (results.isEmpty()) {
+                    SettingsNote(stringResource(R.string.settings_search_empty))
+                } else {
+                    SettingsGroup(null) {
+                        results.forEach { entry ->
+                            item { i, n ->
+                                SettingsRow(
+                                    i, n,
+                                    headline = stringResource(entry.title),
+                                    supporting = entry.path.map { stringResource(it) }.joinToString(" › "),
+                                    leading = { SettingsIcon(entry.icon) },
+                                    onClick = {
+                                        val headline = resources.getString(entry.title)
+                                        query = ""
+                                        if (entry.path.size > 1 || entry.route == SettingsNavigation.Root) SearchHighlight.show(entry.route::class, headline)
+                                        if (entry.route != SettingsNavigation.Root) onOpen(entry.route)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            return@SettingsScaffold
+        }
+        item(key = "assistant") {
             SettingsGroup(stringResource(R.string.settings_group_assistant)) {
                 item { i, n ->
                     TextRow(
@@ -108,7 +164,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
                 }
             }
         }
-        item {
+        item(key = "voice") {
             SettingsGroup(stringResource(R.string.settings_group_voice)) {
                 item { i, n ->
                     SettingsRow(
@@ -143,6 +199,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
                                     SttEngine.CLOUD -> R.string.voice_engine_cloud
                                     SttEngine.PARAKEET -> R.string.voice_engine_parakeet
                                     SttEngine.ANDROID_ON_DEVICE -> R.string.voice_engine_device
+                                    SttEngine.GEMINI -> R.string.voice_engine_gemini
                                 },
                             ),
                         ).joinToString(" · "),
@@ -190,7 +247,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
                 }
             }
         }
-        item {
+        item(key = "phone") {
             SettingsGroup(stringResource(R.string.settings_group_phone)) {
                 item { i, n ->
                     SettingsRow(
@@ -231,8 +288,30 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
                 }
             }
         }
-        item {
+        item(key = "app") {
             SettingsGroup(stringResource(R.string.settings_group_app)) {
+                item { i, n ->
+                    SettingsRow(
+                        i, n,
+                        headline = stringResource(R.string.appearance_title),
+                        supporting = stringResource(R.string.appearance_summary),
+                        leading = { SettingsIcon(Icons.Rounded.Palette) },
+                        onClick = { onOpen(SettingsNavigation.Appearance) },
+                    )
+                }
+                item { i, n ->
+                    SettingsRow(
+                        i, n,
+                        headline = stringResource(R.string.notifications_title),
+                        supporting = listOfNotNull(
+                            stringResource(R.string.notify_replies).takeIf { settings.notifyReplies },
+                            stringResource(R.string.notify_questions).takeIf { settings.notifyQuestions },
+                            stringResource(R.string.notify_attention).takeIf { settings.notifyAttention },
+                        ).joinToString(" · ").ifBlank { off },
+                        leading = { SettingsIcon(Icons.Rounded.Notifications) },
+                        onClick = { onOpen(SettingsNavigation.Notifications) },
+                    )
+                }
                 item { i, n ->
                     SettingsRow(
                         i, n,
@@ -263,4 +342,29 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun SettingsSearchField(query: String, onQuery: (String) -> Unit) {
+    TextField(
+        value = query,
+        onValueChange = onQuery,
+        placeholder = { Text(stringResource(R.string.settings_search_hint)) },
+        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        trailingIcon = {
+            androidx.compose.animation.AnimatedVisibility(query.isNotEmpty(), enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
+                IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Close, stringResource(R.string.settings_search_clear)) }
+            }
+        },
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = settingsPanelColor(),
+            unfocusedContainerColor = settingsPanelColor(),
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

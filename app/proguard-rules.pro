@@ -4,3 +4,5 @@
 -keep class * implements com.sun.jna.** { *; }
 -keep class dev.marionette.voice.phonon.PhononTTS$* { *; }
 -dontwarn java.awt.**
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_genai_** { *; }

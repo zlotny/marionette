@@ -12,10 +12,12 @@ android {
         applicationId = "dev.marionette"
         minSdk = 29
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.6.0"
         ndk { abiFilters += "arm64-v8a" }
     }
+
+    ndkVersion = "28.2.13676358"
 
     signingConfigs {
         providers.gradleProperty("marionette.keystore").orNull?.let { keystore ->
@@ -87,6 +89,10 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3.expressive)
     implementation(libs.compose.material.icons.extended)
+    implementation(libs.markdown.renderer.m3)
+    implementation(libs.mlkit.genai.speech)
+    implementation(libs.media3.common)
+    implementation(libs.mlkit.genai.prompt)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

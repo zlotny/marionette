@@ -1,5 +1,12 @@
 package dev.marionette.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -120,12 +127,14 @@ fun HealthBadge(issue: Issue, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (severe) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = if (severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+        color = animateColorAsState(if (severe) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer, label = "pill").value,
+        contentColor = animateColorAsState(if (severe) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer, label = "pillContent").value,
         modifier = Modifier.padding(horizontal = 4.dp).size(40.dp).semantics { contentDescription = label },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(issue.presentation.icon, null, Modifier.size(20.dp))
+            AnimatedContent(issue.presentation.icon, transitionSpec = { (scaleIn(initialScale = 0.6f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut()) }, label = "pillIcon") {
+                Icon(it, null, Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -194,12 +203,16 @@ fun HealthSheet(
             }
             if (backendIssue) {
                 OutlinedButton(onClick = onRetry, enabled = !checking, modifier = Modifier.fillMaxWidth()) {
-                    if (checking) {
-                        LoadingIndicator(Modifier.size(20.dp))
-                        Spacer(Modifier.size(8.dp))
-                        Text(stringResource(R.string.health_checking))
-                    } else {
-                        Text(stringResource(R.string.health_action_retry))
+                    AnimatedContent(checking, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "retry") { busy ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (busy) {
+                                LoadingIndicator(Modifier.size(20.dp))
+                                Spacer(Modifier.size(8.dp))
+                                Text(stringResource(R.string.health_checking))
+                            } else {
+                                Text(stringResource(R.string.health_action_retry))
+                            }
+                        }
                     }
                 }
             }

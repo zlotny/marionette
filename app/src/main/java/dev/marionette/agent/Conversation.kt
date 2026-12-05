@@ -61,7 +61,12 @@ data class Chat(
     val overrideProvider: String? = null,
     val sessionThinking: String = "",
     val turns: List<Turn> = emptyList(),
+    val pinned: Boolean = false,
+    val session: Int = 0,
+    val wasVoice: Boolean = false,
 ) {
+    val voice: Boolean get() = turns.firstOrNull()?.let { it.source == TurnSource.VOICE } ?: wasVoice
+
     fun matches(query: String): Boolean = query.isBlank() ||
         title.contains(query, ignoreCase = true) ||
         turns.any { it.input.contains(query, ignoreCase = true) || it.reply.contains(query, ignoreCase = true) }
@@ -72,6 +77,8 @@ class Conversation(
     private val scope: CoroutineScope? = null,
     private val resumes: (idleMillis: Long) -> Boolean = { false },
 ) {
+    var onFirstAnswer: (Chat) -> Unit = {}
+
     private val _chats = MutableStateFlow<List<Chat>>(emptyList())
     val chats: StateFlow<List<Chat>> = _chats.asStateFlow()
 
@@ -82,6 +89,8 @@ class Conversation(
     val turns: StateFlow<List<Turn>> = _turns.asStateFlow()
 
     private val io = Mutex()
+    private var ready = false
+    private var pendingOpen: String? = null
 
     init {
         directory?.mkdirs()
@@ -93,16 +102,24 @@ class Conversation(
     }
 
     fun update(id: Long, transform: (Turn) -> Turn) {
+        var answered: Chat? = null
         val apply = { chat: Chat ->
+            val before = chat.turns.firstOrNull { it.id == id }?.status
             val turns = chat.turns.map { turn -> if (turn.id == id) transform(turn) else turn }
-            val settled = turns.any { it.id == id && it.status != TurnStatus.THINKING }
-            chat.copy(turns = turns, updated = if (settled) System.currentTimeMillis() else chat.updated)
+            val after = turns.firstOrNull { it.id == id }?.status
+            val settledNow = before == TurnStatus.THINKING && after != null && after != TurnStatus.THINKING
+            chat.copy(turns = turns, updated = if (settledNow) System.currentTimeMillis() else chat.updated).also { next ->
+                val first = next.turns.singleOrNull()
+                if (first != null && first.id == id && settledNow && first.status == TurnStatus.ANSWERED && next.title == titleFrom(first.input)) answered = next
+            }
         }
+        val persist = { chat: Chat -> chat.turns.any { it.id == id && it.status != TurnStatus.THINKING } }
         if (_current.value.turns.any { it.id == id }) {
-            edit(persist = { chat -> chat.turns.any { it.id == id && it.status != TurnStatus.THINKING } }, transform = apply)
-            return
+            edit(persist = persist, transform = apply)
+        } else {
+            _chats.value.firstOrNull { chat -> chat.turns.any { it.id == id } }?.let { change(it.id, persist, apply) }
         }
-        _chats.value.firstOrNull { chat -> chat.turns.any { it.id == id } }?.let { change(it.id, apply) }
+        answered?.let(onFirstAnswer)
     }
 
     fun newChat() {
@@ -110,9 +127,11 @@ class Conversation(
         select(Chat(newId()))
     }
 
+    @Synchronized
     fun open(id: String) {
         if (id == _current.value.id) return
-        _chats.value.firstOrNull { it.id == id }?.let(::select)
+        val chat = _chats.value.firstOrNull { it.id == id }
+        if (chat != null) select(chat) else if (!ready) pendingOpen = id
     }
 
     fun rename(id: String, title: String) = change(id) { it.copy(title = title.trim()) }
@@ -126,31 +145,47 @@ class Conversation(
         it.copy(model = model, thinking = thinking, overrideProvider = provider.takeIf { model != null || thinking != null })
     }
 
+    fun pin(id: String, pinned: Boolean) = change(id) { it.copy(pinned = pinned) }
+
+    @Synchronized
+    fun clear(id: String) {
+        val chat = if (id == _current.value.id) _current.value else _chats.value.firstOrNull { it.id == id } ?: return
+        if (chat.turns.isEmpty()) return
+        val cleared = chat.copy(turns = emptyList(), session = chat.session + 1, sessionThinking = "", wasVoice = chat.voice, updated = System.currentTimeMillis())
+        if (id == _current.value.id) select(cleared)
+        _chats.update { list -> (list.filterNot { it.id == id } + cleared).sortedByDescending { it.updated } }
+        save(cleared)
+    }
+
     fun setSessionThinking(id: String, thinking: String) = change(id) { it.copy(sessionThinking = thinking) }
 
     fun delete(id: String) {
         _chats.update { list -> list.filterNot { it.id == id } }
-        if (id == _current.value.id) select(Chat(newId()))
+        if (id == _current.value.id) select(Chat(newId()), keepOutgoing = false)
         directory?.let { dir -> scope?.launch(Dispatchers.IO) { io.withLock { File(dir, "$id.json").delete() } } }
     }
 
     fun deleteArchived() = _chats.value.filter { it.archived }.forEach { delete(it.id) }
 
     @Synchronized
-    private fun select(chat: Chat) {
+    private fun select(chat: Chat, keepOutgoing: Boolean = true) {
+        val outgoing = _current.value
+        if (keepOutgoing && outgoing.id != chat.id && outgoing.turns.isNotEmpty()) {
+            _chats.update { list -> (list.filterNot { it.id == outgoing.id } + outgoing).sortedByDescending { it.updated } }
+        }
         _current.value = chat
         _turns.value = chat.turns
     }
 
     @Synchronized
-    private fun change(id: String, transform: (Chat) -> Chat) {
+    private fun change(id: String, persist: (Chat) -> Boolean = { true }, transform: (Chat) -> Chat) {
         if (id == _current.value.id) {
-            edit(transform = transform)
+            edit(persist, transform)
             return
         }
         val changed = _chats.value.firstOrNull { it.id == id }?.let(transform) ?: return
         _chats.update { list -> list.map { if (it.id == id) changed else it } }
-        save(changed)
+        if (persist(changed)) save(changed)
     }
 
     @Synchronized
@@ -190,6 +225,14 @@ class Conversation(
         }
         _chats.update { current -> (current + loaded.filterNot { chat -> current.any { it.id == chat.id } }).sortedByDescending { it.updated } }
         synchronized(this) {
+            ready = true
+            pendingOpen?.let { id ->
+                pendingOpen = null
+                _chats.value.firstOrNull { it.id == id }?.let {
+                    select(it)
+                    return
+                }
+            }
             if (_current.value.turns.isNotEmpty()) return
             _chats.value.firstOrNull { !it.archived }?.takeIf { resumes(System.currentTimeMillis() - it.updated) }?.let(::select)
         }

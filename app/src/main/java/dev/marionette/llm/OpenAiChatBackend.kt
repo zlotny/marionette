@@ -49,7 +49,7 @@ class OpenAiChatBackend(
         val body = requestBody(system, messages, tools, noTools)
         val request = authorized(Request.Builder().url("${baseUrl.trimEnd('/')}/chat/completions"))
             .header("Accept", "text/event-stream")
-            .post(ProgressBody(AppJson.encodeToString(JsonObject.serializer(), body).toByteArray().also { Logger.i("Agent request ${it.size} bytes") }, JSON, onUpload))
+            .post(ProgressBody(AppJson.encodeToString(JsonObject.serializer(), body).toByteArray().also { Logger.i("Agent request ${it.size} bytes") }, Http.JSON, onUpload))
             .build()
         client.newCall(request).readCancellable { response ->
             if (!response.isSuccessful) throw response.toLlmException()
@@ -258,7 +258,6 @@ class OpenAiChatBackend(
     companion object {
         const val MODEL_HEADER = "x-openclaw-model"
         private const val MAX_IMAGES = 2
-        private val JSON = "application/json".toMediaType()
     }
 }
 

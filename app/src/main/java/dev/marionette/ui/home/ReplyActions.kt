@@ -1,5 +1,12 @@
 package dev.marionette.ui.home
 
+import dev.marionette.ui.withTap
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -49,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.marionette.MarionetteApp
 import dev.marionette.R
+import dev.marionette.ui.copyText
+import dev.marionette.ui.shareText
 import dev.marionette.agent.Turn
 import dev.marionette.core.arr
 import dev.marionette.core.int
@@ -104,12 +113,12 @@ fun ReplyActions(turn: Turn, last: Boolean) {
     ) {
         IconButton(onClick = {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            copy(context, turn.reply)
+            context.copyText(turn.reply)
         }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.reply_copy), Modifier.size(20.dp), tint = tint) }
-        IconButton(onClick = { share(context, turn.reply) }) { Icon(Icons.Rounded.Share, stringResource(R.string.reply_share), Modifier.size(20.dp), tint = tint) }
-        IconButton(onClick = { details = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.reply_details), Modifier.size(20.dp), tint = tint) }
+        IconButton(onClick = withTap { context.shareText(turn.reply) }) { Icon(Icons.Rounded.Share, stringResource(R.string.reply_share), Modifier.size(20.dp), tint = tint) }
+        IconButton(onClick = withTap { details = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.reply_details), Modifier.size(20.dp), tint = tint) }
         Spacer(Modifier.weight(1f))
-        IconButton(onClick = {
+        IconButton(onClick = withTap {
             if (speaking) {
                 VoiceService.send(context, VoiceService.ACTION_CANCEL)
                 reading = false
@@ -118,26 +127,24 @@ fun ReplyActions(turn: Turn, last: Boolean) {
                 VoiceService.readAloud(context, turn.reply, followUp = last)
             }
         }) {
-            Icon(
-                if (speaking) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
-                stringResource(if (speaking) R.string.action_stop else R.string.reply_read_aloud),
-                Modifier.size(20.dp),
-                tint = if (speaking) MaterialTheme.colorScheme.primary else tint,
-            )
+            val readTint by animateColorAsState(if (speaking) MaterialTheme.colorScheme.primary else tint, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "read")
+            AnimatedContent(
+                speaking,
+                transitionSpec = { (scaleIn(initialScale = 0.6f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut()) },
+                label = "readIcon",
+            ) { on ->
+                Icon(
+                    if (on) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+                    stringResource(if (on) R.string.action_stop else R.string.reply_read_aloud),
+                    Modifier.size(20.dp),
+                    tint = readTint,
+                )
+            }
         }
     }
     if (details) TurnDetailsSheet(turn, onDismiss = { details = false })
 }
 
-internal fun copy(context: Context, text: String) {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(text.take(40), text))
-    Toast.makeText(context, R.string.reply_copied, Toast.LENGTH_SHORT).show()
-}
-
-private fun share(context: Context, text: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-}
 
 private data class TurnDetails(
     val backend: String,
@@ -179,15 +186,15 @@ private fun TurnDetailsSheet(turn: Turn, onDismiss: () -> Unit) {
     var showContext by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 16.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).animateContentSize().padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.reply_details), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             val result = loaded
-            if (result == null) {
+            AnimatedVisibility(result == null, enter = fadeIn(), exit = fadeOut() + shrinkVertically()) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
-                return@Column
             }
+            if (result == null) return@Column
             val d = result.getOrNull()
             if (d == null) {
                 Text(stringResource(R.string.reply_details_missing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -208,7 +215,7 @@ private fun TurnDetailsSheet(turn: Turn, onDismiss: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(presentation.icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.size(12.dp))
-                        Text(stringResource(presentation.label), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(ToolPresentations.label(name), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                         millis?.let { Text(stringResource(R.string.reply_details_seconds, it / 1000.0), style = MaterialTheme.typography.labelMedium) }
                     }
                 }
@@ -216,7 +223,9 @@ private fun TurnDetailsSheet(turn: Turn, onDismiss: () -> Unit) {
             if (d.context.isNotBlank()) {
                 HorizontalDivider()
                 TextButton(onClick = { showContext = !showContext }) {
-                    Text(stringResource(if (showContext) R.string.reply_details_hide_context else R.string.reply_details_show_context))
+                    AnimatedContent(showContext, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "context") { open ->
+                        Text(stringResource(if (open) R.string.reply_details_hide_context else R.string.reply_details_show_context))
+                    }
                 }
                 AnimatedVisibility(
                     showContext,

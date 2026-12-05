@@ -1,5 +1,16 @@
 package dev.marionette.ui.onboarding
 
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import dev.marionette.ui.components.PuppetMark
 import dev.marionette.voice.TriggerSource
 import dev.marionette.voice.VoiceService
@@ -128,9 +139,10 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        if (step != OnboardingStep.WELCOME) {
+        val progress by animateFloatAsState(index / (OnboardingStep.entries.size - 1f), MaterialTheme.motionScheme.slowSpatialSpec(), label = "progress")
+        AnimatedVisibility(step != OnboardingStep.WELCOME, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             LinearWavyProgressIndicator(
-                progress = { index / (OnboardingStep.entries.size - 1f) },
+                progress = { progress },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
             )
         }
@@ -174,7 +186,8 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                         Text(stringResource(R.string.onboarding_backend_title, form.provider.title), style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(24.dp))
                         BackendSetup(form, backendActions, compact = true)
-                        if (!form.passed) {
+                        AnimatedVisibility(!form.passed, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                          Column {
                             Spacer(Modifier.height(24.dp))
                             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,6 +199,7 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                                     }) { Text(stringResource(R.string.onboarding_later)) }
                                 }
                             }
+                          }
                         }
                     }
                     OnboardingStep.PERMISSIONS -> {
@@ -217,9 +231,11 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                             savedPhrase = settings.wakePhrase,
                             onPhrase = { phrase -> update { it.copy(wakePhrase = phrase) } },
                         )
-                        if (voice.templateCount > 0) {
-                            Spacer(Modifier.height(16.dp))
-                            SpeechEnrollment()
+                        AnimatedVisibility(voice.templateCount > 0, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                            Column {
+                                Spacer(Modifier.height(16.dp))
+                                SpeechEnrollment()
+                            }
                         }
                     }
                     OnboardingStep.DONE -> {
@@ -227,7 +243,9 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                         if (form.passed || settings.isBackendConfigured) {
                             Spacer(Modifier.height(24.dp))
                             val answered = turns.any { it.status == TurnStatus.ANSWERED }
-                            if (answered) {
+                            AnimatedContent(answered, Modifier.fillMaxWidth(), transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.85f)) togetherWith fadeOut() }, contentAlignment = Alignment.Center, label = "tried") { worked ->
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            if (worked) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(8.dp))
@@ -237,12 +255,14 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                                 FilledTonalButton(
                                     onClick = { VoiceService.send(context, VoiceService.ACTION_TALK, TriggerSource.BUTTON) },
                                     enabled = !voice.phase.let { it == VoicePhase.LISTENING || it == VoicePhase.THINKING || it == VoicePhase.TRANSCRIBING || it == VoicePhase.SPEAKING },
-                                    modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 56.dp),
+                                    modifier = Modifier.heightIn(min = 56.dp),
                                 ) {
                                     Icon(Icons.Rounded.Mic, null)
                                     Spacer(Modifier.width(8.dp))
                                     Text(stringResource(R.string.onboarding_try_now))
                                 }
+                            }
+                            }
                             }
                         }
                     }
@@ -253,7 +273,9 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (index > 0) TextButton(onClick = { index-- }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.action_back)) }
+            AnimatedVisibility(index > 0, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+                TextButton(onClick = { index-- }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.action_back)) }
+            }
             Spacer(Modifier.weight(1f))
             Button(
                 onClick = {
@@ -270,17 +292,15 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.heightIn(min = 56.dp),
             ) {
-                Text(
-                    stringResource(
-                        when (step) {
-                            OnboardingStep.WELCOME -> R.string.onboarding_start
-                            OnboardingStep.DONE -> R.string.onboarding_finish
-                            OnboardingStep.WAKE -> if (voice.templateCount > 0) R.string.action_continue else R.string.action_skip
-                            else -> R.string.action_continue
-                        },
-                        agentName(),
-                    ),
-                )
+                val primaryLabel = when (step) {
+                    OnboardingStep.WELCOME -> R.string.onboarding_start
+                    OnboardingStep.DONE -> R.string.onboarding_finish
+                    OnboardingStep.WAKE -> if (voice.templateCount > 0) R.string.action_continue else R.string.action_skip
+                    else -> R.string.action_continue
+                }
+                AnimatedContent(primaryLabel, transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) using SizeTransform(clip = false) }, label = "primary") { label ->
+                    Text(stringResource(label, agentName()))
+                }
             }
         }
     }

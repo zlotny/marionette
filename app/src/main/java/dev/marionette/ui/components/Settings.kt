@@ -1,6 +1,22 @@
 package dev.marionette.ui.components
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+import dev.marionette.ui.withTap
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.key
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +83,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 
 private val ROW_GAP = 12.dp
+private const val ROW_FADE_MILLIS = 260
+private val DIGITS = Regex("[0-9.,:%]")
+
+@Composable
+private fun Supporting(text: String, content: @Composable (String) -> Unit) {
+    val enter = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val exit = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(
+        text,
+        contentKey = { it.replace(DIGITS, "") },
+        transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) using SizeTransform(clip = false) },
+        label = "supporting",
+    ) { content(it) }
+}
 
 class SettingsGroupScope internal constructor() {
     internal val items = mutableListOf<@Composable (index: Int, count: Int) -> Unit>()
@@ -79,17 +109,26 @@ class SettingsGroupScope internal constructor() {
 @Composable
 fun SettingsGroup(title: String?, modifier: Modifier = Modifier, block: SettingsGroupScope.() -> Unit) {
     val scope = SettingsGroupScope().apply(block)
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { settled = true }
     Column(modifier) {
         if (title != null) {
+            val flash = rememberFlash(title)
             Text(
                 title,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp, top = 8.dp).semantics { heading() },
+                color = flash.tint(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onSurface),
+                modifier = flash.modifier.padding(start = 16.dp, bottom = 8.dp, top = 8.dp).semantics { heading() },
             )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            scope.items.forEachIndexed { index, item -> item(index, scope.items.size) }
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            scope.items.forEachIndexed { index, item ->
+                key(index) {
+                    val shown = remember { Animatable(if (settled) 0f else 1f) }
+                    LaunchedEffect(Unit) { shown.animateTo(1f, tween(ROW_FADE_MILLIS)) }
+                    Box(Modifier.graphicsLayer { alpha = shown.value }) { item(index, scope.items.size) }
+                }
+            }
         }
     }
 }
@@ -105,13 +144,17 @@ fun SettingsRow(
     trailing: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    tapHaptic: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
+    val flash = rememberFlash(headline)
+    val tapFeedback = LocalHapticFeedback.current
+    val container = flash.tint(ListItemDefaults.segmentedColors().containerColor, MaterialTheme.colorScheme.primary)
     if (onClick == null) {
         Surface(
             shape = ListItemDefaults.segmentedShapes(index, count).shape,
-            color = ListItemDefaults.segmentedColors().containerColor,
-            modifier = modifier.fillMaxWidth(),
+            color = container,
+            modifier = modifier.then(flash.modifier).fillMaxWidth(),
         ) {
             Row(Modifier.heightIn(min = if (supporting == null) 56.dp else 72.dp).padding(ListItemDefaults.ContentPadding), verticalAlignment = Alignment.CenterVertically) {
                 leading?.let {
@@ -120,7 +163,7 @@ fun SettingsRow(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(headline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    supporting?.let { Supporting(it) { text -> Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 }
                 trailing?.let {
                     Spacer(Modifier.size(ROW_GAP))
@@ -131,15 +174,18 @@ fun SettingsRow(
         return
     }
     SegmentedListItem(
-        onClick = onClick,
+        onClick = {
+            if (tapHaptic) tapFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+            onClick()
+        },
         shapes = ListItemDefaults.segmentedShapes(index, count),
         enabled = enabled,
         leadingContent = leading,
         trailingContent = trailing,
-        supportingContent = supporting?.let { { Text(it) } },
+        supportingContent = supporting?.let { { Supporting(it) { text -> Text(text) } } },
         verticalAlignment = Alignment.CenterVertically,
-        colors = ListItemDefaults.segmentedColors(),
-        modifier = modifier,
+        colors = ListItemDefaults.segmentedColors(containerColor = container),
+        modifier = modifier.then(flash.modifier),
     ) {
         Text(headline)
     }
@@ -166,6 +212,7 @@ fun SwitchRow(
         leading = leading,
         enabled = enabled,
         modifier = Modifier.semantics { role = Role.Switch; toggleableState = ToggleableState(checked) },
+        tapHaptic = false,
         trailing = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (debug) DebugPill()
@@ -194,8 +241,13 @@ fun DebugPill() {
 
 @Composable
 fun SettingsIcon(icon: ImageVector, container: Color = MaterialTheme.colorScheme.primaryContainer, content: Color = MaterialTheme.colorScheme.onPrimaryContainer) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(24.dp), tint = content)
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val fill by animateColorAsState(container, effects, label = "iconFill")
+    val tint by animateColorAsState(content, effects, label = "iconTint")
+    Box(Modifier.size(40.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
+        Crossfade(icon, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "icon") {
+            Icon(it, null, Modifier.size(24.dp), tint = tint)
+        }
     }
 }
 
@@ -208,13 +260,18 @@ fun RadioCardRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     SettingsRow(
         index, count,
         headline = headline,
         supporting = supporting,
         leading = { RadioButton(selected = selected, onClick = null) },
         modifier = Modifier.semantics { role = Role.RadioButton; this.selected = selected },
-        onClick = onClick,
+        tapHaptic = false,
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            onClick()
+        },
     )
 }
 
@@ -368,7 +425,8 @@ fun SliderRow(
     onValueChangeFinished: () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
-    SettingsCard(index, count) {
+    val flash = rememberFlash(headline)
+    SettingsCard(index, count, flash) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(headline, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -472,13 +530,21 @@ fun TextDialog(
 @Composable
 fun settingsPanelColor(): Color = ListItemDefaults.segmentedColors().containerColor
 
+@Composable
+fun SettingsPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(shape = RoundedCornerShape(PANEL_RADIUS), color = settingsPanelColor(), modifier = modifier, content = content)
+}
+
+private val PANEL_RADIUS = 28.dp
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SettingsCard(index: Int, count: Int, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsCard(index: Int, count: Int, flash: Flash? = null, content: @Composable ColumnScope.() -> Unit) {
+    val base = ListItemDefaults.segmentedColors().containerColor
     Surface(
         shape = ListItemDefaults.segmentedShapes(index, count).shape,
-        color = ListItemDefaults.segmentedColors().containerColor,
-        modifier = Modifier.fillMaxWidth(),
+        color = flash?.tint(base, MaterialTheme.colorScheme.primary) ?: base,
+        modifier = (flash?.modifier ?: Modifier).fillMaxWidth(),
     ) {
         Column(content = content)
     }
@@ -493,12 +559,12 @@ fun NestedRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val alpha = if (enabled) 1f else 0.38f
+    val alpha by animateFloatAsState(if (enabled) 1f else 0.38f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "nestedAlpha")
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClick = withTap(action = onClick))
             .padding(start = 72.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -534,7 +600,7 @@ fun CardRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
-            .clickable(onClick = onClick)
+            .clickable(onClick = withTap(action = onClick))
             .padding(ListItemDefaults.ContentPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {

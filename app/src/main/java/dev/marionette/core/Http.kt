@@ -1,5 +1,6 @@
 package dev.marionette.core
 
+import okhttp3.MediaType.Companion.toMediaType
 import dev.marionette.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -19,6 +20,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 object Http {
+    val JSON = "application/json".toMediaType()
+
     const val USER_AGENT = "Marionette/${BuildConfig.VERSION_NAME} (Android voice assistant; https://github.com/zlotny/marionette)"
 
     val client: OkHttpClient = OkHttpClient.Builder()

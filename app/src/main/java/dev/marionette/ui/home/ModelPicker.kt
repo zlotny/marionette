@@ -122,7 +122,7 @@ class ModelPicker(
             val identity = DeviceIdentity.parse(s.gatewayDeviceKey) ?: return@launch
             _sync.value = ThinkingSync.Applying
             suspend fun patch(token: String) =
-                OpenClawLink.setThinking(s.baseUrl, identity, token, Agent.sessionUser(chat.id), OpenClawGateway.agentName(s.model), level)
+                OpenClawLink.setThinking(s.baseUrl, identity, token, Agent.sessionUser(chat), OpenClawGateway.agentName(s.model), level)
             var result = patch(s.gatewayDeviceToken)
             if (result == LinkResult.TokenOutdated) {
                 result = when (val paired = OpenClawLink.pair(s.baseUrl, s.apiKey.trim(), identity, "")) {

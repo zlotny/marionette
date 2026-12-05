@@ -4,7 +4,7 @@ import dev.marionette.llm.BackendConfig
 import dev.marionette.llm.Provider
 import dev.marionette.llm.Thinking
 
-enum class SttEngine { ANDROID_ON_DEVICE, PARAKEET, CLOUD }
+enum class SttEngine { ANDROID_ON_DEVICE, PARAKEET, CLOUD, GEMINI }
 
 enum class SttCloud(val title: String, val baseUrl: String, val provider: Provider, val models: List<String>) {
     OPENAI("OpenAI", "https://api.openai.com/v1", Provider.OPENAI, listOf("gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1")),
@@ -40,6 +40,10 @@ enum class TtsCloud(
         emptyList(),
     ),
 }
+
+enum class TextSize(val scale: Float) { SMALL(0.9f), NORMAL(1f), LARGE(1.12f) }
+
+enum class SilenceButton { POWER, VOLUME_UP, VOLUME_DOWN }
 
 enum class ContextField { TIME, LOCATION, MOTION, BATTERY, AUDIO, SCREEN, NETWORK, ACTIVITY }
 
@@ -95,12 +99,38 @@ data class AppSettings(
     val earconVolume: Int = 0,
     val phoneVolume: Int = 0,
     val warmOnWake: Boolean = true,
+    val silenceButtons: Set<SilenceButton> = SilenceButton.entries.toSet(),
+    val enterSends: Boolean = false,
+    val voiceChatsFirst: Boolean = false,
+    val sttCleanup: Boolean = false,
+    val headerFade: Boolean = true,
+    val settingsInHeader: Boolean = false,
+    val newChatInHeader: Boolean = false,
+    val modelInHeader: Boolean = false,
+    val collapsedChatSections: Set<String> = emptySet(),
+    val notifyReplies: Boolean = true,
+    val hapticTouch: Boolean = true,
+    val hapticMessages: Boolean = true,
+    val hapticVoice: Boolean = true,
+    val notifyVoiceReplies: Boolean = false,
+    val notifyQuestions: Boolean = true,
+    val notifyAttention: Boolean = true,
+    val notifyErrors: Boolean = false,
+    val notifyPreview: Boolean = true,
+    val drawerActionsBottom: Boolean = true,
+    val chatListText: TextSize = TextSize.SMALL,
+    val chatListPreview: Boolean = true,
+    val messageText: TextSize = TextSize.NORMAL,
     val contextFields: Set<ContextField> = ContextField.entries.toSet(),
     val confirmationDisabled: Set<String> = emptySet(),
     val disabledTools: Set<String> = emptySet(),
+    val voiceOffTools: Set<String> = emptySet(),
+    val typedOffTools: Set<String> = emptySet(),
     val uiAutomationBlocklist: Set<String> = DEFAULT_BLOCKLIST,
     val relockAfterScreenControl: Boolean = true,
 ) {
+    fun offTools(typed: Boolean): Set<String> = disabledTools + if (typed) typedOffTools else voiceOffTools
+
     val apiKey: String get() = key(Credential.of(provider))
     val googlePlacesKey: String get() = key(Credential.GOOGLE_PLACES)
     val isBackendConfigured: Boolean get() = onboarded && baseUrl.isNotBlank() && model.isNotBlank() && (!provider.keyRequired || apiKey.isNotBlank())

@@ -3,6 +3,25 @@ package dev.marionette.ui.settings
 import androidx.compose.material3.SwitchDefaults
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Row
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import dev.marionette.ui.Haptic
+import dev.marionette.ui.theme.Space
+import dev.marionette.ui.withTap
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Tune
@@ -49,6 +68,7 @@ private fun ToolCategory.title(): Int = when (this) {
     ToolCategory.DEVICE -> R.string.category_device
     ToolCategory.APPS -> R.string.category_apps
     ToolCategory.SCREEN -> R.string.category_screen
+    ToolCategory.CHAT -> R.string.category_chat
 }
 
 @Composable
@@ -72,6 +92,8 @@ fun ToolsScreen(onBack: () -> Unit, onOpenPlaces: () -> Unit) {
                             ToolCard(
                                 i, n, tool,
                                 enabled = tool.name !in settings.disabledTools,
+                                inVoice = tool.name !in settings.voiceOffTools,
+                                inTyped = tool.name !in settings.typedOffTools,
                                 askFirst = tool.name !in settings.confirmationDisabled,
                                 accesses = relevant.filter { tool.name in it.tools },
                                 access = access,
@@ -96,6 +118,8 @@ private fun ToolCard(
     count: Int,
     tool: Tool,
     enabled: Boolean,
+    inVoice: Boolean,
+    inTyped: Boolean,
     askFirst: Boolean,
     accesses: List<Access>,
     access: AccessState,
@@ -126,8 +150,8 @@ private fun ToolCard(
             },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (missing != null && enabled) {
-                        TextButton(onClick = { access.request(missing) }) {
+                    androidx.compose.animation.AnimatedVisibility(missing != null && enabled, enter = androidx.compose.animation.expandHorizontally() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.shrinkHorizontally() + androidx.compose.animation.fadeOut()) {
+                        TextButton(onClick = { missing?.let(access::request) }) {
                             Text(stringResource(R.string.access_allow))
                         }
                     }
@@ -144,6 +168,13 @@ private fun ToolCard(
             },
             onClick = { toggle(!enabled) },
         )
+        AnimatedVisibility(enabled && !tool.textOnly, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Row(Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, bottom = Space.s), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                Text(stringResource(R.string.tools_modes), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = Space.xs))
+                ModeChip(R.string.tools_in_voice, Icons.Rounded.Mic, inVoice) { on -> updateSettings { it.copy(voiceOffTools = if (on) it.voiceOffTools - tool.name else it.voiceOffTools + tool.name) } }
+                ModeChip(R.string.tools_in_typed, Icons.Rounded.Keyboard, inTyped) { on -> updateSettings { it.copy(typedOffTools = if (on) it.typedOffTools - tool.name else it.typedOffTools + tool.name) } }
+            }
+        }
         if (tool.requiresConfirmation) {
             NestedDivider()
             NestedRow(
@@ -172,6 +203,16 @@ private fun ToolCard(
             )
         }
     }
+}
+
+@Composable
+private fun ModeChip(@StringRes label: Int, icon: ImageVector, selected: Boolean, onChange: (Boolean) -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = withTap(Haptic.TICK) { onChange(!selected) },
+        label = { Text(stringResource(label)) },
+        leadingIcon = { Icon(if (selected) Icons.Rounded.Check else icon, null, Modifier.size(FilterChipDefaults.IconSize)) },
+    )
 }
 
 private fun setAskFirst(tool: String, ask: Boolean) = updateSettings {

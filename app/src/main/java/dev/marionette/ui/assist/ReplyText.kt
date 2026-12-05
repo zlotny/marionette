@@ -1,5 +1,6 @@
 package dev.marionette.ui.assist
 
+import dev.marionette.voice.Speaker
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -32,8 +33,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private const val CHARS_PER_SECOND = 14f
+private const val CHARS_PER_SECOND = Speaker.NATURAL_CHARS_PER_SECOND
 private const val UNSPOKEN_ALPHA = 0.38f
+private const val TIMED_STEP_MILLIS = 120
 
 @Composable
 fun ReplyText(reply: String, speaking: Boolean, color: Color, modifier: Modifier = Modifier) {
@@ -58,6 +60,10 @@ fun ReplyText(reply: String, speaking: Boolean, color: Color, modifier: Modifier
                 launch { hidden.animateTo(UNSPOKEN_ALPHA, tween(260)) }
                 VoiceBus.speech.collectLatest { p ->
                     if (p.text != reply) return@collectLatest
+                    if (p.timed) {
+                        if (p.spokenTo > chars.value) chars.animateTo(p.spokenTo.toFloat(), tween(TIMED_STEP_MILLIS, easing = LinearEasing))
+                        return@collectLatest
+                    }
                     val from = maxOf(chars.value, p.spokenTo.toFloat())
                     chars.snapTo(from)
                     val to = p.aheadTo.toFloat()
