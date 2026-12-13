@@ -96,3 +96,34 @@
   };
   requestAnimationFrame(tick);
 })();
+
+(() => {
+  const fields = document.querySelectorAll("[data-release]");
+  if (!fields.length) return;
+  const KEY = "release";
+  const MAX_AGE = 6 * 3600 * 1000;
+  const show = release => fields.forEach(el => {
+    const value = release[el.dataset.release];
+    if (value) el.textContent = value;
+  });
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (cached) show(cached);
+  if (cached && Date.now() - cached.at < MAX_AGE) return;
+  fetch("https://api.github.com/repos/zlotny/marionette/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+    .then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(data => {
+      const version = String(data.tag_name || "").replace(/^v/, "");
+      if (!/^\d+\.\d+\.\d+$/.test(version)) return;
+      const apk = (data.assets || []).find(a => a.name === "marionette.apk");
+      const release = {
+        version,
+        short: version.split(".").slice(0, 2).join("."),
+        size: apk ? String(Math.round(apk.size / 1e6)) : null,
+        at: Date.now(),
+      };
+      show(release);
+      try { localStorage.setItem(KEY, JSON.stringify(release)); } catch (e) {}
+    })
+    .catch(() => {});
+})();
