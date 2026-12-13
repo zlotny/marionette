@@ -7,6 +7,8 @@ interface SttSession {
 
     fun cancel()
 
+    fun speech() = Unit
+
     fun speculate() = Unit
 
     fun dropSpeculation() = Unit

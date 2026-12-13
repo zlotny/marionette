@@ -8,23 +8,32 @@ object Logger {
     private const val TAG = "Marionette"
     private const val UX_TAG = "MarionetteUX"
 
+    @Volatile var verbose = false
+    @Volatile var sink: ((level: Char, message: String, error: Throwable?) -> Unit)? = null
+
     fun i(message: String) {
         Log.i(TAG, message)
+        sink?.invoke('I', message, null)
     }
 
     fun content(label: String, text: String?) {
-        Log.i(TAG, if (BuildConfig.DEBUG) "$label: $text" else "$label (${text?.length ?: 0} chars)")
+        i(if (BuildConfig.DEBUG || verbose) "$label: $text" else "$label (${text?.length ?: 0} chars)")
     }
 
     fun ux(event: String, detail: Any? = null) {
-        if (BuildConfig.DEBUG) Log.i(UX_TAG, "UXE ${SystemClock.elapsedRealtime()} $event ${detail ?: ""}".trimEnd())
+        if (!BuildConfig.DEBUG && !verbose) return
+        val line = "UXE ${SystemClock.elapsedRealtime()} $event ${detail ?: ""}".trimEnd()
+        Log.i(UX_TAG, line)
+        sink?.invoke('U', line, null)
     }
 
     fun w(message: String, error: Throwable? = null) {
         Log.w(TAG, message, error)
+        sink?.invoke('W', message, error)
     }
 
     fun e(message: String, error: Throwable? = null) {
         Log.e(TAG, message, error)
+        sink?.invoke('E', message, error)
     }
 }

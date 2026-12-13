@@ -11,11 +11,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.AssistChip
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -203,12 +200,19 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
     }
     DisposableEffect(busy) {
         view.keepScreenOn = busy
-        onDispose { view.keepScreenOn = false }
+        OverlayScreen.heldOn = busy
+        onDispose {
+            view.keepScreenOn = false
+            OverlayScreen.heldOn = false
+        }
     }
     LaunchedEffect(busy, turn?.steps?.size, turn?.reply?.length) {
         if (busy) {
+            view.keepScreenOn = true
+            OverlayScreen.heldOn = true
             delay(SCREEN_ON_IDLE_MILLIS)
             view.keepScreenOn = false
+            OverlayScreen.heldOn = false
         }
     }
     LaunchedEffect(Unit) {
@@ -351,6 +355,7 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                         }
                         Column(
                             Modifier
+                                .weight(1f, fill = false)
                                 .padding(end = 8.dp)
                                 .verticalScroll(rememberScrollState())
                                 .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
@@ -436,18 +441,14 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                         AnimatedVisibility(!askFalse && confirmation == null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                             Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (fromWake) {
-                                    TextButton(onClick = withTap { askFalse = true }) {
-                                        Icon(Icons.Rounded.Flag, null, Modifier.size(ButtonDefaults.IconSize))
-                                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                                        Text(stringResource(R.string.overlay_false_wake), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    IconButton(onClick = withTap { askFalse = true }, enabled = !closing) {
+                                        Icon(Icons.Rounded.Flag, stringResource(R.string.overlay_false_wake))
                                     }
                                 }
                                 AnimatedVisibility(reply.isNotBlank() && tools.isNotEmpty(), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
-                                    AssistChip(
-                                        onClick = withTap { openApp(OpenTarget.ACTIVITY) },
-                                        label = { Text(pluralStringResource(R.plurals.overlay_actions, tools.size, tools.size)) },
-                                        leadingIcon = { Icon(Icons.Rounded.History, null, Modifier.size(AssistChipDefaults.IconSize)) },
-                                    )
+                                    FilledTonalIconButton(onClick = withTap { openApp(OpenTarget.ACTIVITY) }, enabled = !closing, shapes = IconButtonDefaults.shapes()) {
+                                        Icon(Icons.Rounded.History, pluralStringResource(R.plurals.overlay_actions, tools.size, tools.size))
+                                    }
                                 }
                                 Spacer(Modifier.weight(1f))
                                 AnimatedVisibility(voice.phase == VoicePhase.LISTENING || voice.phase.idle, enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
@@ -467,11 +468,9 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                                     motion = motion,
                                     onClick = withTap(Haptic.SEND) { VoiceService.send(context, VoiceService.ACTION_SEND_NOW) },
                                 )
-                                OverlayActionButton(
+                                SilenceButton(
                                     visible = voice.speaking && !closing,
                                     motion = motion,
-                                    icon = Icons.AutoMirrored.Rounded.VolumeOff,
-                                    label = stringResource(R.string.overlay_silence),
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
                                         VoiceService.send(context, VoiceService.ACTION_SILENCE)
@@ -504,16 +503,21 @@ private fun SendNowButton(visible: Boolean, motion: Motion, onClick: () -> Unit)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun OverlayActionButton(visible: Boolean, motion: Motion, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun SilenceButton(visible: Boolean, motion: Motion, onClick: () -> Unit) {
     AnimatedVisibility(
         visible = visible,
         enter = if (motion.reduced) EnterTransition.None else fadeIn(tween(150)) + scaleIn(initialScale = 0.8f),
         exit = if (motion.reduced) ExitTransition.None else fadeOut(tween(120)) + scaleOut(targetScale = 0.8f),
     ) {
-        Button(onClick = onClick, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 56.dp)) {
-            Icon(icon, null, Modifier.size(ButtonDefaults.IconSize))
+        Button(
+            onClick = onClick,
+            shapes = ButtonDefaults.shapes(),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+            modifier = Modifier.heightIn(min = 56.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.VolumeOff, null, Modifier.size(ButtonDefaults.IconSize))
             Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.overlay_silence), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -586,4 +590,8 @@ private fun transcriptOf(phase: VoicePhase, partial: String, input: String?): St
     VoicePhase.LISTENING, VoicePhase.TRANSCRIBING -> partial
     VoicePhase.THINKING -> input ?: partial
     else -> input.orEmpty()
+}
+
+object OverlayScreen {
+    @Volatile var heldOn = false
 }

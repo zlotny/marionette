@@ -29,4 +29,10 @@ class NotificationButtonsTest {
             assertFalse(it, NotificationButtons.callsOrSends(it))
         }
     }
+
+    @Test
+    fun flagsRiskyButtonsInOtherLanguages() {
+        listOf("Supprimer", "Envoyer", "Löschen", "Bezahlen", "Excluir", "Elimina", "Usuń", "Sil", "Öde", "Verwijderen", "Approuver", "Autoriser", "Godkend").forEach { assertTrue(it, NotificationButtons.callsOrSends(it)) }
+        listOf("Marquer comme lu", "Als gelesen markieren", "Snooze", "Parar", "Silence").forEach { assertFalse(it, NotificationButtons.callsOrSends(it)) }
+    }
 }

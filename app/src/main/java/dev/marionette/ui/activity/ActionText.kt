@@ -18,7 +18,7 @@ object ActionText {
             return if (result.string("status") == "waiting_for_unlock") Outcome.WAITING_UNLOCK else Outcome.DONE
         }
         return when (error) {
-            "declined_by_user" -> Outcome.DECLINED
+            "declined_by_user", "no_answer" -> Outcome.DECLINED
             "missing_permission" -> Outcome.PERMISSION
             "needs_unlock" -> Outcome.LOCKED
             "not_found", "unknown_place", "not_installed", "no_location", "gone", "unknown_id" -> Outcome.NOT_FOUND

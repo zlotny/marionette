@@ -50,8 +50,8 @@ object PhoneActivity {
 
     fun clock(context: Context): String {
         val now = System.currentTimeMillis()
-        val timers = ClockTimers.list().map { timer ->
-            val label = timer.label?.let { "\"$it\" " }.orEmpty()
+        val timers = ClockTimers.merged(context).timers.map { timer ->
+            val label = timer.label?.let { "\"$it\" " }.orEmpty() + if (timer.unverified) "(from Marionette's record) " else ""
             val left = timer.endsAt?.let { ", ${minutesText(it - now)} left, ends ${hour(it)}" } ?: timer.text?.let { ", shows $it" }.orEmpty()
             "timer $label${timer.state}$left"
         }
@@ -95,7 +95,7 @@ object PhoneActivity {
         if (!granted(context, Manifest.permission.READ_CALENDAR)) return null
         val now = System.currentTimeMillis()
         val endOfDay = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val today = events(context, now, endOfDay, MAX_EVENTS).map { (title, begin, end, allDay, place) ->
+        val today = events(context, now, endOfDay, MAX_EVENTS).filter { it.allDay || it.begin < endOfDay }.map { (title, begin, end, allDay, place) ->
             val time = if (begin <= now) "now until ${hour(end)}" else "${hour(begin)} (in ${minutesText(begin - now)})"
             if (allDay) "all day \"$title\"" else "$time \"$title\"${place?.let { " at $it" }.orEmpty()}"
         }

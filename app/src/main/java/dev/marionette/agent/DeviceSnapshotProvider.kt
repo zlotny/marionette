@@ -103,8 +103,8 @@ class DeviceSnapshotProvider(
     private suspend fun quickLocation(): Location? {
         val pending = background.async { location() }
         val known = cachedLocation ?: if (hasLocationPermission()) withTimeoutOrNull(SNAPSHOT_LOCATION_MILLIS) { runCatching { fused.lastLocation.awaitOrNull() }.getOrNull() } else null
-        known?.takeIf { ageMillis(it) < SNAPSHOT_MAX_AGE_MILLIS }?.let { return it }
-        return withTimeoutOrNull(SNAPSHOT_LOCATION_MILLIS) { pending.await() } ?: known
+        known?.let { return it }
+        return withTimeoutOrNull(SNAPSHOT_LOCATION_MILLIS) { pending.await() }
     }
 
     private fun ageMillis(location: Location): Long = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000
@@ -169,7 +169,8 @@ class DeviceSnapshotProvider(
         val internet = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "internet ok" else "no internet"
         val speed = LinkSpeed.uploadKbps?.let { ", measured upload ${it.roundToInt()} kbit/s" }.orEmpty()
         val slow = if (LinkSpeed.slow(context)) ", slow link" else ""
-        return "$kind, $internet$speed$slow"
+        val vpn = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) ", VPN on" else ", VPN off"
+        return "$kind, $internet$vpn$speed$slow"
     }
 
     fun audioOutput(): String {
@@ -226,7 +227,6 @@ class DeviceSnapshotProvider(
         private const val LOCATION_TIMEOUT_MILLIS = 4_000L
         private const val GEOCODER_TIMEOUT_MILLIS = 2_500L
         private const val SNAPSHOT_LOCATION_MILLIS = 800L
-        private const val SNAPSHOT_MAX_AGE_MILLIS = 120_000L
         private const val SNAPSHOT_PLACE_MILLIS = 600L
         private const val ACTIVITY_READ_MILLIS = 400L
         private val BLUETOOTH_TYPES = setOf(

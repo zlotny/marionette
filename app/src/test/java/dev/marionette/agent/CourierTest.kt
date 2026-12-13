@@ -3,6 +3,7 @@ package dev.marionette.agent
 import dev.marionette.llm.ChatMessage
 import dev.marionette.llm.LlmException
 import dev.marionette.llm.OpenAiChatBackend
+import dev.marionette.llm.StreamCut
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -88,6 +89,18 @@ class CourierTest {
         assertTrue(error is IOException)
         assertFalse(error is NotDelivered)
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun streamThatEndsWithoutAFinishIsCut() {
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: {\"choices\":[{\"delta\":{\"content\":\"a mitad de la fra\"}}]}\n\n"))
+        assertTrue(runCatching { ask() }.exceptionOrNull() is StreamCut)
+    }
+
+    @Test
+    fun finishReasonWithoutDoneIsComplete() {
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: {\"choices\":[{\"delta\":{\"content\":\"entera\"},\"finish_reason\":\"stop\"}]}\n\n"))
+        assertEquals("entera", ask())
     }
 
     @Test

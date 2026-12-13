@@ -29,6 +29,8 @@
     <string name="voice_silence_volume_note">Con la pantalla encendida, las teclas de volumen necesitan el control de pantalla (accesibilidad). Con la pantalla apagada solo funcionan con el altavoz del móvil.</string>
     <string name="settings_enter_sends">La tecla Intro envía</string>
     <string name="settings_enter_sends_body">Desactivado: Intro añade una línea nueva y el botón de enviar envía.</string>
+    <string name="settings_hide_keyboard">Ocultar el teclado al enviar</string>
+    <string name="settings_hide_keyboard_body">El teclado se cierra al enviar un mensaje y el chat se muestra completo.</string>
     <string name="chats_typed">Escritos</string>
     <string name="chats_voice">Por voz</string>
     <string name="chats_typed_empty">No hay chats escritos.</string>
@@ -160,4 +162,29 @@
     <string name="translation_no_voice">No hay voz instalada para %1$s.</string>
     <string name="license_source">Código fuente con la licencia de su repositorio.</string>
     <string name="license_downloaded">Se descarga cuando lo pides.</string>
+    <string name="labs_title">Labs</string>
+    <string name="labs_summary_off">Desactivado</string>
+    <string name="labs_note">Guarda datos en este teléfono para encontrar problemas: audio, peticiones, registros y estado del teléfono. Nada sale del teléfono. Actívalo donde ocurre un problema, usa la app y después desactívalo.</string>
+    <string name="labs_all">Grabar todo</string>
+    <string name="labs_recording">Grabando</string>
+    <string name="labs_not_recording">No se graba nada</string>
+    <string name="labs_group_record">Grabar</string>
+    <string name="labs_audio">Audio del micrófono</string>
+    <string name="labs_audio_body">Todo lo que oye el micrófono mientras Marionette escucha. Últimas 4 horas, unos 115 MB por hora.</string>
+    <string name="labs_commands">Peticiones</string>
+    <string name="labs_commands_body">Por cada petición: el audio, el audio enviado al reconocedor, la transcripción, el final de la voz y el reconocedor usado. Últimas 300.</string>
+    <string name="labs_logs">Registros y estado del teléfono</string>
+    <string name="labs_logs_body">Registros completos de la app con transcripciones, trazas de cada turno, y dispositivos de audio, red, batería y pantalla cada 30 s y en cada cambio.</string>
+    <string name="labs_group_data">Datos</string>
+    <string name="labs_mark">Marcar un problema ahora</string>
+    <plurals name="labs_mark_body">
+        <item quantity="one">%d marca. Tócalo cuando algo falle, para encontrar el momento después.</item>
+        <item quantity="many">%d marcas. Tócalo cuando algo falle, para encontrar el momento después.</item>
+        <item quantity="other">%d marcas. Tócalo cuando algo falle, para encontrar el momento después.</item>
+    </plurals>
+    <string name="labs_delete">Borrar todos los datos de Labs</string>
+    <string name="labs_delete_body">%1$s ocupados</string>
+    <string name="labs_delete_title">¿Borrar todos los datos de Labs?</string>
+    <string name="labs_delete_confirm">Se borran %1$s de grabaciones, registros y marcas. Los interruptores no cambian.</string>
+    <string name="labs_folder">Carpeta: %1$s</string>
 </resources>

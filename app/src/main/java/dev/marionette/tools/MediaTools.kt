@@ -7,6 +7,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import dev.marionette.core.Logger
 import dev.marionette.core.boolean
@@ -132,7 +133,7 @@ class MediaControlTool : Tool {
         ).filterValues { it != null }
     }
 
-    private fun fallbackKey(ctx: ToolContext, action: String): JsonObject {
+    private suspend fun fallbackKey(ctx: ToolContext, action: String): JsonObject {
         val code = when (action) {
             "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
             "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
@@ -141,6 +142,7 @@ class MediaControlTool : Tool {
             "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
             else -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
         }
+        if (action in listOf("rewind", "forward")) return ToolResults.error("not_playing", "No media app has a session, so there is nothing to $action.")
         when (action) {
             "pause", "stop" -> ctx.playback.stayPaused()
             "play", "next", "previous" -> ctx.playback.handOver()
@@ -148,6 +150,14 @@ class MediaControlTool : Tool {
         val audio = ctx.context.getSystemService(AudioManager::class.java)
         audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
         audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+        if (action in listOf("play", "toggle", "next", "previous")) {
+            val started = withTimeoutOrNull(KEY_START_WAIT_MILLIS) {
+                while (MediaSessions.active(ctx.context).none { it.playbackState?.state == PlaybackState.STATE_PLAYING }) delay(POLL_MILLIS)
+                true
+            }
+            if (started == null) return ToolResults.error("not_playing", "Sent the play key, but nothing started playing. No media app has a session to resume.")
+            return ToolResults.ok("status" to "playing")
+        }
         return ToolResults.ok("status" to "key_sent", "message" to "Sent a media key; no media session was visible to confirm it.")
     }
 
@@ -155,11 +165,13 @@ class MediaControlTool : Tool {
         private const val MAX_SKIPS = 20
         private const val DEFAULT_SEEK_SECONDS = 30
         private const val SKIP_GAP_MILLIS = 300L
+        private const val KEY_START_WAIT_MILLIS = 2_000L
+        private const val POLL_MILLIS = 150L
     }
 }
 
 class PlayMediaTool : Tool {
-    private val searchFails = ConcurrentHashMap.newKeySet<String>()
+    private val searchFails = ConcurrentHashMap<String, Long>()
     private val uriFails = ConcurrentHashMap.newKeySet<String>()
 
     override val name = "play_media"
@@ -200,7 +212,7 @@ class PlayMediaTool : Tool {
         val shuffle = args.boolean("shuffle") == true
         if (url != null) return playUrl(ctx, pkg, url, shuffle)
         if (!MediaSessions.available()) return launchOnly(intent, query, ctx)
-        if (pkg in searchFails) return notPlaying(ctx, "This app does not play search requests.")
+        if ((searchFails[pkg] ?: Long.MIN_VALUE) > SystemClock.elapsedRealtime() - SEARCH_FAIL_MILLIS) return notPlaying(ctx, "This app does not play search requests.")
 
         var controller = session(ctx, pkg)
         val before = controller?.let { Snapshot(it) }
@@ -214,7 +226,7 @@ class PlayMediaTool : Tool {
         if (controller == null) return notPlaying(ctx, "The app opened but has no media session.")
         controller.transportControls.playFromSearch(query, extras)
         if (awaitStart(controller, before)) return playing(ctx, controller, shuffle)
-        searchFails += pkg
+        searchFails[pkg] = SystemClock.elapsedRealtime()
         return notPlaying(ctx, "The app did not start playback for this search.")
     }
 
@@ -334,5 +346,6 @@ class PlayMediaTool : Tool {
         private const val URI_WAIT_MILLIS = 4_000L
         private val LOADING_STATES = setOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING, PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM)
         private const val POLL_MILLIS = 250L
+        private const val SEARCH_FAIL_MILLIS = 30 * 60_000L
     }
 }

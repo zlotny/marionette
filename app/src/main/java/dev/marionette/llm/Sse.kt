@@ -15,6 +15,7 @@ suspend fun BufferedSource.forEachSseEvent(handle: (SseEvent) -> Unit) {
         when {
             line.isEmpty() -> {
                 if (data.isNotEmpty()) handle(SseEvent(event, data.toString()))
+                if (data.contentEquals(DONE)) return
                 event = null
                 data.clear()
             }
@@ -28,3 +29,5 @@ suspend fun BufferedSource.forEachSseEvent(handle: (SseEvent) -> Unit) {
     }
     if (data.isNotEmpty()) handle(SseEvent(event, data.toString()))
 }
+
+private const val DONE = "[DONE]"

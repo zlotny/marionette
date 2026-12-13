@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -328,6 +329,15 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Any) -> Unit) {
                         supporting = stringResource(R.string.settings_activity_summary, agentName()),
                         leading = { SettingsIcon(Icons.Rounded.History) },
                         onClick = { onOpen(ActivityRoute) },
+                    )
+                }
+                item { i, n ->
+                    SettingsRow(
+                        i, n,
+                        headline = stringResource(R.string.labs_title),
+                        supporting = if (settings.labsAudio || settings.labsCommands || settings.labsLogs) stringResource(R.string.labs_recording) else stringResource(R.string.labs_summary_off),
+                        leading = { SettingsIcon(Icons.Rounded.Science) },
+                        onClick = { onOpen(SettingsNavigation.Labs) },
                     )
                 }
                 item { i, n ->

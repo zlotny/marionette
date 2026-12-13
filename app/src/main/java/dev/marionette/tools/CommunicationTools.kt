@@ -30,6 +30,7 @@ import dev.marionette.launch.LaunchStatus
 import dev.marionette.tools.places.FindPlacesTool
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -193,11 +194,14 @@ object Recipients {
     const val TO_HELP = "Contact name as the user says it (\"Lucía\", \"mamá\"), a phone number, or last_missed / last_call for the latest missed or any call."
 
     private suspend fun lastCall(context: Context, missedOnly: Boolean): Pair<String, String?>? = withContext(Dispatchers.IO) {
-        val selection = if (missedOnly) "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE}" else null
+        val selection = if (missedOnly) "${CallLog.Calls.TYPE} = ${CallLog.Calls.MISSED_TYPE}"
+        else "${CallLog.Calls.TYPE} NOT IN (${CallLog.Calls.BLOCKED_TYPE}, ${CallLog.Calls.VOICEMAIL_TYPE})"
         context.contentResolver.query(CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME), selection, null, "${CallLog.Calls.DATE} DESC")?.use { c ->
-            if (!c.moveToFirst()) return@use null
-            val number = c.getString(0)?.takeIf { it.count(Char::isDigit) >= 3 } ?: return@use null
-            number to c.getString(1)?.takeIf { it.isNotBlank() }
+            while (c.moveToNext()) {
+                val number = c.getString(0)?.takeIf { it.count(Char::isDigit) >= 3 } ?: continue
+                return@use number to c.getString(1)?.takeIf { it.isNotBlank() }
+            }
+            null
         }
     }
 
@@ -326,7 +330,7 @@ class CallTool : Tool {
         string("to", Recipients.TO_HELP + " Or nearest:NAME for the closest such place.", required = true)
     }
 
-    override fun summary(args: JsonObject) = args.string("name") ?: args.string("to").orEmpty()
+    override fun summary(args: JsonObject) = args.string("name") ?: args.string("to")?.replace('_', ' ').orEmpty()
 
     override suspend fun resolve(args: JsonObject, ctx: ToolContext): Resolution {
         val place = args.string("to")?.trim()?.takeIf { it.startsWith(NEAREST, ignoreCase = true) }?.drop(NEAREST.length)?.trim()
@@ -347,15 +351,33 @@ class CallTool : Tool {
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val number = args.string("number")?.filter { it.isDigit() || it == '+' || it == '*' || it == '#' }?.takeIf { it.isNotEmpty() }
             ?: return ToolResults.error("bad_arguments", "number is required.")
+        if (isEmergency(ctx.context, number)) {
+            val dial = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+            return when (ctx.launcher.launch(dial, "call", unlock = false)) {
+                LaunchStatus.FAILED -> ToolResults.error("call_failed", "The phone app did not open.")
+                else -> ToolResults.ok(
+                    "status" to "dialer_open", "number" to number,
+                    "note" to "Android lets only the user start emergency calls. The phone app shows the number; the user must press the call button. Tell the user this.",
+                )
+            }
+        }
         val intent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null))
-        ctx.playback.stayPaused()
         return when (ctx.launcher.launch(intent, "call", unlock = false)) {
             LaunchStatus.FAILED -> ToolResults.error("call_failed", "The call could not start.")
-            else -> ToolResults.ok("status" to "calling", "to" to args.string("name"), "number" to number)
+            else -> {
+                ctx.playback.stayPaused()
+                ToolResults.ok("status" to "calling", "to" to args.string("name"), "number" to number)
+            }
         }
     }
 
-    override fun silencesTurn(args: JsonObject, result: JsonObject) = !result.isError()
+    override fun silencesTurn(args: JsonObject, result: JsonObject) = result.string("status") == "calling"
+
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? =
+        result.string("number")?.takeIf { result.string("status") == "dialer_open" }?.let { res.getString(R.string.spoken_emergency_dialer, it) }
+
+    private fun isEmergency(context: Context, number: String): Boolean =
+        runCatching { context.getSystemService(android.telephony.TelephonyManager::class.java)?.isEmergencyNumber(number) == true }.getOrDefault(false)
 
     private val finder = FindPlacesTool()
 
@@ -385,6 +407,9 @@ class SendSmsTool : Tool {
 
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
 
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? =
+        result.string("to")?.takeIf { result.string("status") == "sent" }?.let { res.getString(R.string.spoken_sent, it) }
+
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val number = args.string("number")?.filter { it.isDigit() || it == '+' }?.takeIf { it.isNotEmpty() }
             ?: return ToolResults.error("bad_arguments", "number is required.")
@@ -393,9 +418,11 @@ class SendSmsTool : Tool {
         val parts = sms.divideMessage(text)
         val action = "${ctx.context.packageName}.SMS_SENT.${System.nanoTime()}"
         val outcome = CompletableDeferred<Int>()
+        val remaining = java.util.concurrent.atomic.AtomicInteger(parts.size)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (resultCode != Activity.RESULT_OK || !outcome.isCompleted) outcome.complete(resultCode)
+                if (resultCode != Activity.RESULT_OK) outcome.complete(resultCode)
+                else if (remaining.decrementAndGet() == 0) outcome.complete(resultCode)
             }
         }
         ContextCompat.registerReceiver(ctx.context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -404,7 +431,7 @@ class SendSmsTool : Tool {
                 PendingIntent.getBroadcast(ctx.context, it, Intent(action).setPackage(ctx.context.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
             })
             sms.sendMultipartTextMessage(number, null, parts, sent, null)
-            val code = withTimeoutOrNull(SENT_WAIT_MILLIS) { outcome.await() }
+            val code = withContext(NonCancellable) { withTimeoutOrNull(SENT_WAIT_MILLIS) { outcome.await() } }
             return when (code) {
                 null -> ToolResults.ok("status" to "queued", "to" to args.string("name"), "number" to number)
                 Activity.RESULT_OK -> ToolResults.ok("status" to "sent", "to" to args.string("name"), "number" to number)
@@ -533,6 +560,9 @@ class CreateContactTool : Tool {
     }
 
     override fun summary(args: JsonObject) = args.string("name").orEmpty()
+
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? =
+        args.string("name")?.let { res.getString(R.string.spoken_contact_saved, it) }
 
     override fun confirmationPrompt(args: JsonObject, res: Resources): String = res.getString(R.string.confirm_create_contact, summary(args))
 

@@ -12,6 +12,18 @@ class FoldTest {
     }
 
     @Test
+    fun dropsApostropheMarks() {
+        assertEquals(InstalledApps.fold("O'lmas"), InstalledApps.fold("Oʻlmas"))
+        assertEquals(InstalledApps.fold("Olmas"), InstalledApps.fold("Oʻlmas"))
+    }
+
+    @Test
+    fun readsInuktitutSyllabics() {
+        assertEquals("anaana rosie", InstalledApps.fold("ᐊᓈᓇ Rosie"))
+        assertEquals("ullukkut", InstalledApps.fold("ᐅᓪᓗᒃᑯᑦ"))
+    }
+
+    @Test
     fun keepsNonLatinLetters() {
         assertEquals("иван", InstalledApps.fold("Иван"))
         assertEquals("νικος", InstalledApps.fold("Νίκος"))

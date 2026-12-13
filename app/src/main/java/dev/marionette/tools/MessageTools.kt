@@ -112,6 +112,9 @@ class SendMessageTool : Tool {
 
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone("typed")
 
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? =
+        result.string("to")?.takeIf { result.string("status") == "sent" }?.let { res.getString(R.string.spoken_sent, it) }
+
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val text = args.string("text").orEmpty()
         val pkg = args.string("package").orEmpty()

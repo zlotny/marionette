@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.Display
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
 import dev.marionette.assist.AssistantSession
 import dev.marionette.core.arr
@@ -63,7 +64,7 @@ private val ALWAYS_BLOCKED = setOf(
     "com.android.packageinstaller",
 )
 
-fun ToolContext.blockedPackages(): Set<String> = settings.uiAutomationBlocklist + ALWAYS_BLOCKED + context.packageName
+fun ToolContext.blockedPackages(): Set<String> = settings.uiAutomationBlocklist + ALWAYS_BLOCKED + context.packageName + FinanceApps.packages(context.packageManager)
 
 private suspend fun describeScreen(service: MarionetteAccessibilityService, ctx: ToolContext, maxNodes: Int): JsonObject {
     var nodes = service.snapshot(maxNodes, ctx.blockedPackages())
@@ -212,7 +213,7 @@ class UiActTool : Tool {
             else -> null
         }
         val wanted = step.string("set")?.let { it == "on" }
-        if (wanted != null && target?.checked == wanted) return null
+        if (wanted != null && target != null && (target.checked ?: checkedNear(target.node)) == wanted) return null
         val done = when (action) {
             "tap", "long_tap" -> target?.let { service.click(it.node, long = action == "long_tap") }
                 ?: return ToolResults.error("not_found", "No element ${id ?: "\"$text\""}. Call ui_read again.")
@@ -227,6 +228,16 @@ class UiActTool : Tool {
             else -> return ToolResults.error("bad_arguments", "Unknown action $action.")
         }
         return if (done) null else ToolResults.error("action_failed", "The screen did not accept $action.")
+    }
+
+    private fun checkedNear(node: AccessibilityNodeInfo): Boolean? {
+        fun find(n: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (n == null || depth > 3) return null
+            if (n.isCheckable) return n
+            return (0 until n.childCount).firstNotNullOfOrNull { find(n.getChild(it), depth + 1) }
+        }
+        val row = generateSequence(node) { it.parent }.take(3).firstOrNull { find(it, 0) != null } ?: return null
+        return find(row, 0)?.isChecked
     }
 
     private fun signature(service: MarionetteAccessibilityService, ctx: ToolContext): String =
@@ -258,6 +269,7 @@ class UiActTool : Tool {
         val nodes = service.snapshot(400, ctx.blockedPackages())
         return nodes.firstOrNull { InstalledApps.fold(it.text.orEmpty()) == folded }
             ?: nodes.firstOrNull { node -> InstalledApps.fold(node.text.orEmpty()).split(" | ").any { it == folded } }
+            ?: nodes.firstOrNull { " $folded " in " ${InstalledApps.fold(it.text.orEmpty())} " }
             ?: nodes.firstOrNull { folded in InstalledApps.fold(it.text.orEmpty()) }
     }
 

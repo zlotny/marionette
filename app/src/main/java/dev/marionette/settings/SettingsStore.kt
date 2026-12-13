@@ -76,12 +76,17 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val speechRate = floatPreferencesKey("speech_rate")
         val silenceMillis = intPreferencesKey("silence_millis")
         val levelVoice = booleanPreferencesKey("level_voice")
+        val labsAudio = booleanPreferencesKey("labs_audio")
+        val labsCommands = booleanPreferencesKey("labs_commands")
+        val labsLogs = booleanPreferencesKey("labs_logs")
         val followUpSeconds = intPreferencesKey("follow_up_seconds")
+        val spokenReplies = booleanPreferencesKey("spoken_replies")
         val holdPhrases = stringPreferencesKey("hold_phrases")
         val holdSeconds = intPreferencesKey("hold_seconds")
         val earcons = booleanPreferencesKey("earcons")
         val silenceButtons = stringSetPreferencesKey("silence_buttons")
         val enterSends = booleanPreferencesKey("enter_sends")
+        val hideKeyboardOnSend = booleanPreferencesKey("hide_keyboard_on_send")
         val voiceChatsFirst = booleanPreferencesKey("voice_chats_first")
         val sttCleanup = booleanPreferencesKey("stt_cleanup")
         val headerFade = booleanPreferencesKey("header_fade")
@@ -175,7 +180,11 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             speechRate = p[Keys.speechRate] ?: defaults.speechRate,
             silenceMillis = p[Keys.silenceMillis] ?: defaults.silenceMillis,
             levelVoice = p[Keys.levelVoice] ?: defaults.levelVoice,
+            labsAudio = p[Keys.labsAudio] ?: defaults.labsAudio,
+            labsCommands = p[Keys.labsCommands] ?: defaults.labsCommands,
+            labsLogs = p[Keys.labsLogs] ?: defaults.labsLogs,
             followUpSeconds = p[Keys.followUpSeconds] ?: defaults.followUpSeconds,
+            spokenReplies = p[Keys.spokenReplies] ?: defaults.spokenReplies,
             holdPhrases = p[Keys.holdPhrases]?.split('\n')?.filter { it.isNotBlank() },
             holdSeconds = p[Keys.holdSeconds] ?: defaults.holdSeconds,
             earcons = p[Keys.earcons] ?: defaults.earcons,
@@ -184,6 +193,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             warmOnWake = p[Keys.warmOnWake] ?: defaults.warmOnWake,
             silenceButtons = p[Keys.silenceButtons]?.mapNotNull { name -> SilenceButton.entries.firstOrNull { it.name == name } }?.toSet() ?: defaults.silenceButtons,
             enterSends = p[Keys.enterSends] ?: defaults.enterSends,
+            hideKeyboardOnSend = p[Keys.hideKeyboardOnSend] ?: defaults.hideKeyboardOnSend,
             voiceChatsFirst = p[Keys.voiceChatsFirst] ?: defaults.voiceChatsFirst,
             sttCleanup = p[Keys.sttCleanup] ?: defaults.sttCleanup,
             headerFade = p[Keys.headerFade] ?: defaults.headerFade,
@@ -277,12 +287,17 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[Keys.speechRate] = s.speechRate
         p[Keys.silenceMillis] = s.silenceMillis
         p[Keys.levelVoice] = s.levelVoice
+        p[Keys.labsAudio] = s.labsAudio
+        p[Keys.labsCommands] = s.labsCommands
+        p[Keys.labsLogs] = s.labsLogs
         p[Keys.followUpSeconds] = s.followUpSeconds
+        p[Keys.spokenReplies] = s.spokenReplies
         s.holdPhrases?.let { p[Keys.holdPhrases] = it.joinToString("\n") } ?: p.remove(Keys.holdPhrases)
         p[Keys.holdSeconds] = s.holdSeconds
         p[Keys.earcons] = s.earcons
         p[Keys.silenceButtons] = s.silenceButtons.map { it.name }.toSet()
         p[Keys.enterSends] = s.enterSends
+        p[Keys.hideKeyboardOnSend] = s.hideKeyboardOnSend
         p[Keys.voiceChatsFirst] = s.voiceChatsFirst
         p[Keys.sttCleanup] = s.sttCleanup
         p[Keys.headerFade] = s.headerFade

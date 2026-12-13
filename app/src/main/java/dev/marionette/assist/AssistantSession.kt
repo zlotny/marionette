@@ -39,6 +39,7 @@ import dev.marionette.launch.Launcher
 import dev.marionette.launch.UnlockTrampolineActivity
 import dev.marionette.screen.MarionetteAccessibilityService
 import dev.marionette.ui.MainActivity
+import dev.marionette.ui.assist.OverlayScreen
 import dev.marionette.ui.assist.AssistOverlay
 import dev.marionette.ui.theme.MarionetteTheme
 import dev.marionette.voice.TriggerSource
@@ -163,7 +164,7 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
         screenWasOn = false
         if (!wasOn || MarionetteAccessibilityService.lockedRecently) return
         Logger.i("Screen turned off while the overlay showed")
-        if (busy()) cancel() else hide()
+        if (busy() && OverlayScreen.heldOn) cancel() else hide()
     }
 
     @Suppress("DEPRECATION")

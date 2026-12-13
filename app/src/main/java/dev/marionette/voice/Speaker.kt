@@ -113,20 +113,24 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
 
     suspend fun voices(): List<Voice> {
         warmUp()
-        if (!ready.await()) return emptyList()
+        if (withTimeoutOrNull(ENGINE_READY_MILLIS) { ready.await() } != true) return emptyList()
         return runCatching { tts?.voices?.filterNot { it.isNetworkConnectionRequired }?.sortedBy { it.name } }.getOrNull().orEmpty()
     }
 
     suspend fun speaks(language: String): Boolean {
         warmUp()
-        if (!ready.await()) return false
+        if (withTimeoutOrNull(ENGINE_READY_MILLIS) { ready.await() } != true) return false
         val locale = language.takeIf { it.isNotBlank() }?.let(Locale::forLanguageTag) ?: Locale.getDefault()
         return (tts?.isLanguageAvailable(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
     }
 
     fun ticket(): Int = epoch
 
+    @Volatile var silent = false
+        private set
+
     suspend fun speak(text: String, language: String, voiceName: String, rate: Float, cloud: SpeechSource? = null, route: AudioRoute = AudioRoute.PHONE, ticket: Int = epoch, gain: Float = 1f) {
+        silent = false
         if (text.isBlank()) return
         val stop = CompletableDeferred<Unit>().also { stopSignal = it }
         if (ticket != epoch || audio.mode in CallModes.PHONE) return
@@ -438,6 +442,8 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             if (retry) {
                 delay(RECONNECT_DELAY_MILLIS)
                 speakSystem(text, language, voiceName, rate, output, stop, retry = false, base = base)
+            } else {
+                silent = true
             }
             return
         }
@@ -461,7 +467,10 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                 rangeBase = base
                 VoiceBus.speech { it.copy(spokenTo = base, aheadTo = base + text.length) }
                 (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS).also { accepted ->
-                    if (accepted) withTimeoutOrNull(speechLimit(text, rate)) { select<Unit> { done.onAwait {}; stop.onAwait {} } }
+                    if (accepted) {
+                        withTimeoutOrNull(speechLimit(text, rate)) { select<Unit> { done.onAwait {}; stop.onAwait {} } }
+                        if (!done.isCompleted) runCatching { engine.stop() }
+                    }
                 }
             }
         } catch (e: CancellationException) {

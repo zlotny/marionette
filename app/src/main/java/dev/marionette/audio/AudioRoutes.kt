@@ -1,14 +1,23 @@
 package dev.marionette.audio
 
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.annotation.RequiresPermission
 import androidx.car.app.connection.CarConnection
 import dev.marionette.BuildConfig
 import dev.marionette.core.AppJson
+import dev.marionette.labs.Labs
 import dev.marionette.core.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,21 +43,45 @@ class AudioRoutes(private val context: Context, private val scope: CoroutineScop
     @Volatile private var debugCar: Boolean? = null
     @Volatile private var debugPorts: List<Port> = emptyList()
     private val car: Boolean get() = debugCar ?: carConnected
+    @Volatile private var headset: BluetoothHeadset? = null
 
     fun start() {
         audio.registerAudioDeviceCallback(object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = refresh()
-            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = refresh()
+            override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+                refresh()
+                Labs.event("audio devices added: ${added.joinToString { "${it.type}:${it.productName}" }}")
+            }
+
+            override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+                refresh()
+                Labs.event("audio devices removed: ${removed.joinToString { "${it.type}:${it.productName}" }}")
+            }
         }, null)
         scope.launch(Dispatchers.Main) {
             runCatching {
                 CarConnection(context).type.observeForever { type ->
                     carConnected = type == CarConnection.CONNECTION_TYPE_PROJECTION
                     refresh()
+                    Labs.event("car connection $type")
                 }
             }.onFailure { Logger.w("Car connection unavailable", it) }
         }
+        connectHeadset()
         refresh()
+    }
+
+    private fun connectHeadset() {
+        runCatching {
+            context.getSystemService(BluetoothManager::class.java)?.adapter?.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                    headset = proxy as? BluetoothHeadset
+                }
+
+                override fun onServiceDisconnected(profile: Int) {
+                    headset = null
+                }
+            }, BluetoothProfile.HEADSET)
+        }.onFailure { Logger.w("Headset profile unavailable", it) }
     }
 
     fun refresh() {
@@ -111,6 +144,7 @@ class AudioRoutes(private val context: Context, private val scope: CoroutineScop
         val input = route.requestInput?.takeIf { it.needsCommunication } ?: return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         val target = audio.availableCommunicationDevices.firstOrNull { it.type in Port.COMMUNICATION_TYPES && it.address == input.address } ?: return null
+        startVoiceRecognition(target)?.let { return it }
         if (!audio.setCommunicationDevice(target)) {
             Logger.w("Communication device ${target.productName} refused")
             return null
@@ -125,6 +159,39 @@ class AudioRoutes(private val context: Context, private val scope: CoroutineScop
         }
         Logger.i("Request mic ${target.productName} ready=$ready")
         return { audio.clearCommunicationDevice() }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private suspend fun startVoiceRecognition(target: AudioDeviceInfo): (() -> Unit)? {
+        if (target.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return null
+        if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return null
+        val proxy = headset ?: return null
+        val device = runCatching { proxy.connectedDevices.firstOrNull { it.address.equals(target.address, ignoreCase = true) } }.getOrNull() ?: return null
+        if (runCatching { proxy.startVoiceRecognition(device) }.getOrDefault(false) != true) {
+            Logger.i("Headset voice recognition refused for ${target.productName}")
+            return null
+        }
+        val stop = { stopVoiceRecognition(proxy, device) }
+        val ready = try {
+            withTimeoutOrNull(COMMUNICATION_WAIT_MILLIS) {
+                while (!scoConnected(proxy, device, target)) delay(POLL_MILLIS)
+            } != null
+        } catch (e: CancellationException) {
+            stop()
+            throw e
+        }
+        Logger.i("Request mic ${target.productName} voice recognition ready=$ready")
+        return stop
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private fun scoConnected(proxy: BluetoothHeadset, device: BluetoothDevice, target: AudioDeviceInfo): Boolean =
+        audio.communicationDevice?.id == target.id || runCatching { proxy.isAudioConnected(device) }.getOrDefault(false)
+
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
+    private fun stopVoiceRecognition(proxy: BluetoothHeadset, device: BluetoothDevice) {
+        runCatching { proxy.stopVoiceRecognition(device) }.onFailure { Logger.w("Headset voice recognition stop failed", it) }
     }
 
     private fun ports(): List<Port> =

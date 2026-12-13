@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.res.Resources
 import android.os.Build
+import dev.marionette.R
 import dev.marionette.agent.DeviceSnapshotProvider
 import dev.marionette.core.jsonOf
 import dev.marionette.core.string
@@ -43,6 +44,11 @@ interface Tool {
     fun needsConfirmation(args: JsonObject): Boolean = requiresConfirmation
 
     fun confirmationPrompt(args: JsonObject, res: Resources): String? = null
+
+    fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? = null
+
+    fun spokenAll(calls: List<Pair<JsonObject, JsonObject>>, res: Resources): String? =
+        calls.map { (args, result) -> spoken(args, result, res) ?: return null }.joinToString(" ")
 
     fun summary(args: JsonObject): String = ""
 
@@ -109,3 +115,37 @@ fun JsonObject.isDone(vararg pending: String): Boolean = !isError() && string("s
 fun JsonObject.imageJpeg(): String? = string(ToolResults.IMAGE_JPEG)
 
 fun JsonObject.withoutImage(): JsonObject = if (containsKey(ToolResults.IMAGE_JPEG)) JsonObject(this - ToolResults.IMAGE_JPEG) else this
+
+fun humanTime(value: String?, locale: java.util.Locale = java.util.Locale.getDefault(), long: Boolean = false): String? {
+    val text = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    fun pattern(skeleton: String) = java.time.format.DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, skeleton), locale)
+    runCatching { return java.time.LocalDateTime.parse(text.take(16)).format(pattern(if (long) "EEEEdMMMMjjmm" else "EEEdMMMjjmm")) }
+    runCatching { return java.time.LocalDate.parse(text.take(10)).format(pattern(if (long) "EEEEdMMMM" else "EEEdMMM")) }
+    return text
+}
+
+fun Resources.spokenLocale(): java.util.Locale = configuration.locales[0]
+
+fun Resources.days(codes: List<String>): String? {
+    val order = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    val picked = order.indices.filter { order[it] in codes.map(String::lowercase) }
+    if (picked.isEmpty()) return null
+    if (picked.size == 7) return getString(R.string.spoken_every_day)
+    fun name(index: Int) = java.time.DayOfWeek.of(index + 1).getDisplayName(java.time.format.TextStyle.FULL, spokenLocale())
+    val start = picked.firstOrNull { (it + 6) % 7 !in picked }
+    if (start != null && picked.size >= 3) {
+        val run = generateSequence(start) { (it + 1) % 7 }.takeWhile { it in picked }.take(7).toList()
+        if (run.size == picked.size) return getString(R.string.spoken_day_range, name(run.first()), name(run.last()))
+    }
+    val names = picked.map(::name)
+    return if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + getString(R.string.spoken_and) + names.last()
+}
+
+fun Resources.duration(seconds: Int): String {
+    val parts = listOfNotNull(
+        (seconds / 3600).takeIf { it > 0 }?.let { getQuantityString(R.plurals.spoken_hours, it, it) },
+        (seconds % 3600 / 60).takeIf { it > 0 }?.let { getQuantityString(R.plurals.spoken_minutes, it, it) },
+        (seconds % 60).takeIf { it > 0 }?.let { getQuantityString(R.plurals.spoken_seconds, it, it) },
+    )
+    return if (parts.size < 2) parts.firstOrNull().orEmpty() else parts.dropLast(1).joinToString(", ") + getString(R.string.spoken_and) + parts.last()
+}

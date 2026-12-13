@@ -66,6 +66,7 @@ class SuggestRepliesTool : Tool {
     override val name = NAME
     override val readOnly = true
     override val textOnly = true
+    override val endsTurnOnlyWithText = true
     override val category = ToolCategory.CHAT
     override val description =
         "Show up to 4 short follow-up replies the user can tap to send, under your answer. " +
@@ -82,7 +83,7 @@ class SuggestRepliesTool : Tool {
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val replies = args.strings("replies").map { it.trim().take(MAX_LENGTH) }.filter { it.isNotEmpty() }.distinct().take(MAX_REPLIES)
         if (replies.isEmpty()) return ToolResults.error("bad_arguments", "replies is required.")
-        return ToolResults.ok("replies" to replies, "message" to "Shown under your answer. Write nothing now.")
+        return ToolResults.ok("replies" to replies, "message" to "Shown under your answer. If you have not written the answer text yet, write it now.")
     }
 
     companion object {

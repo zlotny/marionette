@@ -12,11 +12,13 @@ import dev.marionette.audio.AudioRoute
 import dev.marionette.audio.KnownAudioDevice
 import dev.marionette.audio.Port
 import dev.marionette.core.Logger
+import dev.marionette.core.parseObject
 import dev.marionette.llm.Provider
 import dev.marionette.settings.Credential
 import dev.marionette.settings.SttCloud
 import dev.marionette.settings.SttEngine
 import dev.marionette.settings.TtsEngine
+import dev.marionette.tools.ToolContext
 import dev.marionette.voice.AudioSpec
 import dev.marionette.voice.TriggerSource
 import dev.marionette.voice.VoiceService
@@ -81,6 +83,19 @@ class DebugReceiver : BroadcastReceiver() {
                 Logger.i("DEBUG_AUDIO: ${pcm.size} samples from ${file.name}")
                 VoiceService.inject(pcm)
             }
+            ACTION_TOOL -> {
+                val name = intent.getStringExtra("name") ?: return
+                val args = parseObject(intent.getStringExtra("args") ?: "{}")
+                val pending = goAsync()
+                graph.scope.launch {
+                    try {
+                        val ctx = ToolContext(context, graph.device, graph.launcher, graph.settings.current, graph.playback)
+                        Logger.i("DEBUG_TOOL $name $args -> ${graph.registry.execute(name, args, ctx)}")
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
             ACTION_SAY -> intent.getStringExtra("text")?.let { VoiceService.readAloud(context, it, followUp = false) }
             ACTION_CAPTURE -> {
                 val name = intent.getStringExtra("name") ?: "capture-${System.currentTimeMillis()}"
@@ -144,6 +159,7 @@ class DebugReceiver : BroadcastReceiver() {
         const val ACTION_CONFIRM = "dev.marionette.DEBUG_CONFIRM"
         const val ACTION_CAPTURE = "dev.marionette.DEBUG_CAPTURE"
         const val ACTION_SAY = "dev.marionette.DEBUG_SAY"
+        const val ACTION_TOOL = "dev.marionette.DEBUG_TOOL"
         const val ACTION_ENROLL_STOP = "dev.marionette.DEBUG_ENROLL_STOP"
         const val ACTION_ENROLL_FINISH = "dev.marionette.DEBUG_ENROLL_FINISH"
     }

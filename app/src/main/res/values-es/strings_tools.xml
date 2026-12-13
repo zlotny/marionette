@@ -2,4 +2,9 @@
 <resources>
     <string name="confirm_delete_event_on">¿Borro el evento %1$s del %2$s?</string>
     <string name="confirm_delete_event_series">¿Borro el evento %1$s con todas sus repeticiones?</string>
+    <string name="confirm_delete_event_from">¿Borro el evento %1$s desde el %2$s? Los anteriores se quedan.</string>
+    <plurals name="confirm_delete_events">
+        <item quantity="one">¿Borro %1$d evento «%2$s»?</item>
+        <item quantity="other">¿Borro %1$d eventos «%2$s»?</item>
+    </plurals>
 </resources>

@@ -9,10 +9,10 @@ class ConversationIdleTest {
     private fun minutes(n: Int) = n * 60_000L
 
     @Test
-    fun defaultKeepsFiveMinutes() {
+    fun defaultKeepsTwentyMinutes() {
         val s = AppSettings()
-        assertFalse(s.conversationExpired(minutes(5)))
-        assertTrue(s.conversationExpired(minutes(5) + 1))
+        assertFalse(s.conversationExpired(minutes(20)))
+        assertTrue(s.conversationExpired(minutes(20) + 1))
     }
 
     @Test

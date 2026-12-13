@@ -1,5 +1,7 @@
 package dev.marionette.tools
 
+import dev.marionette.R
+import android.content.res.Resources
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -56,6 +58,7 @@ object ScheduledActions {
     @Synchronized
     fun add(context: Context, at: Long, label: String, calls: List<ScheduledCall>): ScheduledAction {
         val current = all(context)
+        current.firstOrNull { it.at == at && it.calls == calls }?.let { return it }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val id = maxOf(prefs.getInt(NEXT_ID, 1), (current.maxOfOrNull { it.id } ?: 0) + 1)
         prefs.edit().putInt(NEXT_ID, id + 1).apply()
@@ -169,7 +172,7 @@ class ScheduleTool : Tool {
         string("action", "What to do.", required = true, enum = listOf("add", "list", "cancel"))
         integer("in_minutes", "For add: run this many minutes from now, 1 to 10080.")
         string("at", "For add: local HH:mm (tomorrow if already past), or yyyy-MM-ddTHH:mm, within 7 days.")
-        string("label", "For add: short description, e.g. \"stop music\". For cancel: words of that description.")
+        string("label", "For add: short description in the language of the user's request, e.g. \"stop music\"; it is spoken back. For cancel: words of that description.")
         objectArray("calls", "For add: tool calls to run, in order.") {
             string("tool", "Tool name, e.g. media_control.", required = true)
             obj("arguments", "That tool's arguments, as in a normal call, e.g. {\"action\":\"pause\"}.")
@@ -180,6 +183,23 @@ class ScheduleTool : Tool {
     override fun summary(args: JsonObject) = args.string("label") ?: args.string("action").orEmpty()
 
     override fun endsTurn(args: JsonObject, result: JsonObject) = args.string("action") != "list" && result.isDone()
+
+    override fun spokenAll(calls: List<Pair<JsonObject, JsonObject>>, res: Resources): String? {
+        val action = calls.map { it.first.string("action") }.distinct().singleOrNull() ?: return null
+        if (action != "add" && action != "cancel") return null
+        val times = calls.map { (args, result) ->
+            val label = (result["scheduled"] as? JsonObject)?.string("label") ?: args.string("label")
+            listOfNotNull(scheduledTime(result, res) ?: return null, label).joinToString(", ")
+        }
+        val list = if (times.size < 2) times.first() else times.dropLast(1).joinToString(", ") + res.getString(R.string.spoken_and) + times.last()
+        return res.getString(if (action == "add") R.string.spoken_scheduled else R.string.spoken_schedule_cancelled, list)
+    }
+
+    private fun scheduledTime(result: JsonObject, res: Resources): String? {
+        val at = (result["scheduled"] as? JsonObject)?.string("at") ?: return null
+        val time = LocalTimes.parse(at) ?: return null
+        return if (time.toLocalDate() == java.time.LocalDate.now()) at.substringAfter('T') else humanTime(at, res.spokenLocale(), long = true)
+    }
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val context = ctx.context

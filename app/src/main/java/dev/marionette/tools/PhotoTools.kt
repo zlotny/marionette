@@ -193,11 +193,15 @@ class SharePhotoTool : Tool {
         val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.BUCKET_DISPLAY_NAME, MediaStore.Images.Media.RELATIVE_PATH)
         ctx.context.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null, "${MediaStore.Images.Media.DATE_ADDED} DESC")?.use { c ->
             var scanned = 0
+            var fallback: Long? = null
             while (c.moveToNext() && scanned++ < MAX_SCAN) {
                 val screenshot = Photos.isScreenshot(c.getString(2), c.getString(1))
-                if (kind == "any" || (kind == "screenshot") == screenshot) return@withContext c.getLong(0)
+                if (kind == "any" || (kind == "screenshot" && screenshot)) return@withContext c.getLong(0)
+                if (kind == "screenshot" || screenshot) continue
+                if (c.getString(2).orEmpty().startsWith("DCIM/")) return@withContext c.getLong(0)
+                if (fallback == null) fallback = c.getLong(0)
             }
-            null
+            fallback
         }
     }
 

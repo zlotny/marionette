@@ -41,7 +41,7 @@ class HomeViewModel : ViewModel() {
         onOpen = graph.conversation::open,
         onRename = graph.conversation::rename,
         onArchive = graph.conversation::archive,
-        onDelete = graph.conversation::delete,
+        onDelete = graph.agent::deleteChat,
         onDeleteArchived = graph.conversation::deleteArchived,
         onPin = graph.conversation::pin,
         onClear = graph.agent::clearChat,

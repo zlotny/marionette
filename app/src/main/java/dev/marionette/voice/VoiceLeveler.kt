@@ -11,17 +11,18 @@ import kotlin.math.withSign
 
 class VoiceLeveler(private val rate: Int = AudioSpec.SAMPLE_RATE) {
     private val frame = rate / 100
-    private var floorDb = Float.NaN
+    var floorDb = Float.NaN
+        private set
     private var speechDb = Float.NaN
 
     var gainDb = 0f
         private set
 
-    fun process(input: FloatArray, count: Int, output: FloatArray?) {
+    fun process(input: FloatArray, count: Int, output: FloatArray?, track: Boolean = true) {
         var start = 0
         while (start < count) {
             val end = min(count, start + frame)
-            step(input, start, end, output)
+            if (track) step(input, start, end, output) else hold(input, start, end, output)
             start = end
         }
     }
@@ -48,6 +49,12 @@ class VoiceLeveler(private val rate: Int = AudioSpec.SAMPLE_RATE) {
             }
         }
         gainDb = next
+    }
+
+    private fun hold(input: FloatArray, start: Int, end: Int, output: FloatArray?) {
+        if (output == null) return
+        val gain = 10f.pow(gainDb / 20)
+        for (i in start until end) output[i] = softLimit(input[i] * gain)
     }
 
     private companion object {

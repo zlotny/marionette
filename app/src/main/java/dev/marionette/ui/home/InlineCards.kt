@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -186,7 +187,7 @@ fun SuggestionRow(suggestions: Suggestions, onPick: (String) -> Unit) {
             }
             SuggestionChip(
                 onClick = withTap(Haptic.TICK) { onPick(reply) },
-                label = { Text(reply) },
+                label = { Text(reply, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.graphicsLayer {
                     alpha = shown.value.coerceIn(0f, 1f)

@@ -1,6 +1,9 @@
 package dev.marionette.tools
 
+import dev.marionette.R
+import android.content.res.Resources
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
 import dev.marionette.core.arr
@@ -36,7 +39,7 @@ class NavigateTool : Tool {
     override val parameters = schema {
         number("lat", "Destination latitude.")
         number("lng", "Destination longitude.")
-        string("destination", "Destination as text, e.g. \"Calle Mayor 12, Ourense\" or \"Catedral de Santiago\", instead of lat and lng.")
+        string("destination", "Destination as text, e.g. \"Calle Mayor 12, Ourense\", \"Catedral de Santiago\", a postcode or a plus code, instead of lat and lng. Pass codes exactly as the user said them, never reformatted. The maps app resolves it; no find_places first.")
         string("nearest", "Go to the closest place matching this name, brand or cuisine, e.g. \"Repsol\", \"sushi\".")
         string("category", "Go to the closest place of this kind.", enum = PlaceCategory.keys)
         string("contact", "Go to this contact's saved postal address, e.g. \"mamá\".")
@@ -47,6 +50,9 @@ class NavigateTool : Tool {
     }
 
     override fun summary(args: JsonObject) = args.string("label") ?: args.string("destination") ?: args.string("event") ?: args.string("contact") ?: args.string("nearest") ?: args.string("category")?.replace('_', ' ').orEmpty()
+
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? =
+        result.string("label")?.let { res.getString(R.string.spoken_navigation, it) }
 
     private val finder = FindPlacesTool()
 
@@ -105,7 +111,8 @@ class NavigateTool : Tool {
         val label = args.string("label") ?: found?.get("name")?.toString() ?: text ?: "destination"
         val intent = Intent(Intent.ACTION_VIEW, MapsUris.navigation(destination, via, mode))
         if (ctx.context.isPackageInstalled(MAPS_PACKAGE)) intent.setPackage(MAPS_PACKAGE)
-        if (MapsNavigation.exit() == MapsNavigation.Exit.STOPPED) withTimeoutOrNull(RESTART_DELAY_MILLIS) { while (MapsNavigation.active()) delay(POLL_MILLIS) }
+        val locked = ctx.context.getSystemService(KeyguardManager::class.java).isDeviceLocked
+        if (!locked && MapsNavigation.exit() == MapsNavigation.Exit.STOPPED) withTimeoutOrNull(RESTART_DELAY_MILLIS) { while (MapsNavigation.active()) delay(POLL_MILLIS) }
         return when (ctx.launcher.launch(intent, "navigation to $label")) {
             LaunchStatus.STARTED -> ToolResults.ok("status" to "navigating", "label" to label, "mode" to mode, "stops" to via.size.takeIf { it > 0 }, "stop_places" to stops.filterNotNull().takeIf { it.isNotEmpty() }, "place" to found)
             LaunchStatus.WAITING_FOR_UNLOCK -> ToolResults.ok(
@@ -193,6 +200,12 @@ class StopNavigationTool : Tool {
     override val parameters = schema {}
 
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
+
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? = when (result.string("status")) {
+        "stopped" -> res.getString(R.string.spoken_navigation_stopped)
+        "not_navigating" -> res.getString(R.string.spoken_navigation_none)
+        else -> null
+    }
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject = when (MapsNavigation.exit()) {
         MapsNavigation.Exit.STOPPED -> ToolResults.ok("status" to "stopped")

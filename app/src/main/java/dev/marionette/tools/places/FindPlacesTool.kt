@@ -79,8 +79,11 @@ class FindPlacesTool(
             return ToolResults.ok("places" to emptyList<Any>(), "message" to "No places within ${MAX_RADIUS_M / 1000} km. Try a category, or one English word for a cuisine.")
         }
         Logger.i("Places from $source")
+        val farKm = if (nearText != null && here != null) (Geo.distanceMeters(here, center) / 1000).roundToInt().takeIf { it > FAR_NEAR_KM } else null
         return ToolResults.ok(
             "near" to nearText,
+            "near_found_km_away" to farKm,
+            "note" to farKm?.let { "\"$nearText\" was found $it km from the user. If that is not the place meant, ask for the town or country before acting." },
             "places" to ranked.map { (place, distance) ->
                 mapOf(
                     "name" to place.name,
@@ -137,6 +140,7 @@ class FindPlacesTool(
 
     companion object {
         private const val DEFAULT_RADIUS_M = 10_000
+        private const val FAR_NEAR_KM = 300
         private const val MAX_RADIUS_M = 50_000
         private const val DEFAULT_LIMIT = 5
         private const val OVERPASS_TIMEOUT_MILLIS = 8_000L

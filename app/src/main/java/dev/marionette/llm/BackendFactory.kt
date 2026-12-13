@@ -9,6 +9,7 @@ object BackendFactory {
             config.baseUrl, config.apiKey, config.model, sessionUser,
             reasoning = config.thinking?.takeUnless { config.provider.isAgent }?.let { Reasoning(it, nested = config.provider == Provider.OPENROUTER) },
             modelHeader = config.agentModel.takeIf { config.provider == Provider.OPENCLAW && it.isNotBlank() },
+            emptyParameters = config.provider.isAgent,
             client = client(config),
         )
     }

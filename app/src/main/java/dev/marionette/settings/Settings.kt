@@ -92,7 +92,11 @@ data class AppSettings(
     val speechRate: Float = 1.2f,
     val silenceMillis: Int = 700,
     val levelVoice: Boolean = true,
+    val labsAudio: Boolean = false,
+    val labsCommands: Boolean = false,
+    val labsLogs: Boolean = false,
     val followUpSeconds: Int = 6,
+    val spokenReplies: Boolean = true,
     val holdPhrases: List<String>? = null,
     val holdSeconds: Int = 3,
     val earcons: Boolean = true,
@@ -101,6 +105,7 @@ data class AppSettings(
     val warmOnWake: Boolean = true,
     val silenceButtons: Set<SilenceButton> = SilenceButton.entries.toSet(),
     val enterSends: Boolean = false,
+    val hideKeyboardOnSend: Boolean = true,
     val voiceChatsFirst: Boolean = false,
     val sttCleanup: Boolean = false,
     val headerFade: Boolean = true,
@@ -181,7 +186,7 @@ data class AppSettings(
 }
 
 object ConversationIdle {
-    const val DEFAULT_MINUTES = 5
+    const val DEFAULT_MINUTES = 20
     val STOPS = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240)
 
     fun stopOf(minutes: Int): Int = STOPS.indices.minBy { kotlin.math.abs(STOPS[it] - minutes) }

@@ -1,6 +1,7 @@
 package dev.marionette.ui.home
 
 import android.content.Context
+import dev.marionette.ui.components.ContentDirection
 import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
@@ -139,17 +140,19 @@ fun ToolCard(step: ToolStep, onSend: (String) -> Unit, onUpdate: (String) -> Uni
     val detail = step.detail
     @Composable
     fun <T> card(serializer: KSerializer<T>): T? = remember(detail) { Cards.parse(detail, serializer) }
-    when (step.tool) {
-        DraftMessageTool.NAME -> card(MessageDraft.serializer())?.let { DraftCard(it, onSend) }
-        ShowPlacesTool.NAME -> card(Places.serializer())?.let { PlacesCard(it) }
-        ShowStepsTool.NAME -> card(Steps.serializer())?.let { StepsCard(it) }
-        ShowRecipeTool.NAME -> card(Recipe.serializer())?.let { RecipeCard(it) }
-        ShowChecklistTool.NAME -> card(Checklist.serializer())?.let { list -> ChecklistCard(list) { detail?.let { d -> onUpdate(Cards.update(d, Checklist.serializer(), it)) } } }
-        ShowQuizTool.NAME -> card(Quiz.serializer())?.let { QuizCard(it) }
-        ShowTranslationTool.NAME -> card(Translation.serializer())?.let { TranslationCard(it) }
-        ShowLinksTool.NAME -> card(Links.serializer())?.let { LinksCard(it) }
-        else -> null
-    } ?: StepLine(step)
+    ContentDirection(detail) {
+        when (step.tool) {
+            DraftMessageTool.NAME -> card(MessageDraft.serializer())?.let { DraftCard(it, onSend) }
+            ShowPlacesTool.NAME -> card(Places.serializer())?.let { PlacesCard(it) }
+            ShowStepsTool.NAME -> card(Steps.serializer())?.let { StepsCard(it) }
+            ShowRecipeTool.NAME -> card(Recipe.serializer())?.let { RecipeCard(it) }
+            ShowChecklistTool.NAME -> card(Checklist.serializer())?.let { list -> ChecklistCard(list) { detail?.let { d -> onUpdate(Cards.update(d, Checklist.serializer(), it)) } } }
+            ShowQuizTool.NAME -> card(Quiz.serializer())?.let { QuizCard(it) }
+            ShowTranslationTool.NAME -> card(Translation.serializer())?.let { TranslationCard(it) }
+            ShowLinksTool.NAME -> card(Links.serializer())?.let { LinksCard(it) }
+            else -> null
+        } ?: StepLine(step)
+    }
 }
 
 @Composable

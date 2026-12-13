@@ -43,6 +43,19 @@ class VoiceLevelerTest {
     private fun tail(x: FloatArray, seconds: Float) = x.size - (seconds * rate).toInt()
 
     @Test
+    fun ownSoundKeepsTheGain() {
+        val leveler = VoiceLeveler(rate)
+        run(leveler, noise(1f, 0.0000548f))
+        run(leveler, tone(3f, 0.007f))
+        val before = leveler.gainDb
+        val beep = tone(0.4f, 0.5f)
+        leveler.process(beep, beep.size, FloatArray(beep.size), track = false)
+        assertEquals(before, leveler.gainDb, 0.001f)
+        val out = run(leveler, tone(0.5f, 0.007f))
+        assertEquals(-26f, dbfs(out), 1.5f)
+    }
+
+    @Test
     fun raisesQuietSpeechToTarget() {
         val leveler = VoiceLeveler(rate)
         run(leveler, noise(1f, 0.0000548f))

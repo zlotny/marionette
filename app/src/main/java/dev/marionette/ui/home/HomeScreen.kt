@@ -106,6 +106,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -175,7 +176,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.calculateEndPadding
-import com.mikepenz.markdown.m3.Markdown
 import dev.marionette.agent.TurnSource
 import dev.marionette.ui.settings.updateSettings
 import dev.marionette.ui.assist.StepStatusIcon
@@ -345,7 +345,7 @@ fun HomeScreen(
                             label = "composer",
                         ) { listening ->
                             if (listening) VoicePanel(onCancelVoice) else Composer(
-                                busy, settings.enterSends, viewModel::send, viewModel::stop, onTalk, viewModel::warmUp,
+                                busy, settings.enterSends, settings.hideKeyboardOnSend, viewModel::send, viewModel::stop, onTalk, viewModel::warmUp,
                                 modelLabel = if (settings.modelInHeader) null else modelSubtitle(settings, viewModel.picker.choice(settings, chat)) ?: settings.provider.title,
                                 onModel = { showModels = true },
                             )
@@ -371,7 +371,7 @@ fun HomeScreen(
                     ) { (_, any) ->
                         if (any) {
                             ScaledText(settings.messageText.scale) {
-                                Conversation(viewModel, topInset = if (fade && !missingEssential) top else 0.dp, fade = fade)
+                                Conversation(viewModel, topInset = if (fade && !missingEssential) top else 0.dp, fade = fade, hideKeyboard = settings.hideKeyboardOnSend)
                             }
                         } else {
                             EmptyState(Modifier.padding(top = if (fade && !missingEssential) top else 0.dp), active = voice.phase != VoicePhase.OFF && voice.phase != VoicePhase.PAUSED, onSuggestion = viewModel::send)
@@ -548,10 +548,12 @@ private fun Modifier.rise(index: Int): Modifier {
 
 private const val AMBIENT_ALPHA = 0.4f
 private const val RISE_STAGGER_MILLIS = 60L
+private const val SETTLE_POLLS = 8
+private const val SETTLE_POLL_MILLIS = 120L
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Conversation(viewModel: HomeViewModel, topInset: Dp = 0.dp, fade: Boolean = false) {
+private fun Conversation(viewModel: HomeViewModel, topInset: Dp = 0.dp, fade: Boolean = false, hideKeyboard: Boolean = true) {
     val turns by viewModel.turns.collectAsStateWithLifecycle()
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -563,12 +565,28 @@ private fun Conversation(viewModel: HomeViewModel, topInset: Dp = 0.dp, fade: Bo
     val lastStatus = turns.lastOrNull()?.status
     var seenStatus by remember { mutableStateOf(lastStatus) }
     LaunchedEffect(lastId, lastStatus) {
-        if (seenStatus == TurnStatus.THINKING && lastStatus == TurnStatus.ANSWERED) appHaptics.message(Haptic.RECEIVE)
+        if (seenStatus == TurnStatus.THINKING && lastStatus == TurnStatus.ANSWERED) {
+            appHaptics.message(Haptic.RECEIVE)
+            if (turns.lastOrNull()?.source == TurnSource.TEXT) {
+                var size = -1
+                for (poll in 1..SETTLE_POLLS) {
+                    delay(SETTLE_POLL_MILLIS)
+                    val now = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size ?: break
+                    if (now == size) break
+                    size = now
+                }
+                val info = state.layoutInfo
+                val viewport = info.viewportEndOffset - info.viewportStartOffset - info.beforeContentPadding - info.afterContentPadding
+                if (size > viewport && state.firstVisibleItemIndex == 0) state.animateScrollToItem(0, size - viewport)
+            }
+        }
         if (seenStatus == TurnStatus.THINKING && lastStatus == TurnStatus.FAILED) appHaptics.message(Haptic.ERROR)
         seenStatus = lastStatus
     }
+    val dismissKeyboard = rememberKeyboardDismiss()
     val send: (String) -> Unit = { text ->
         appHaptics.message(Haptic.SEND)
+        if (hideKeyboard) dismissKeyboard()
         viewModel.send(text)
     }
     val atBottom by remember { derivedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 64 } }
@@ -628,7 +646,7 @@ private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, o
                                 Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        if (turn.input.isNotBlank()) Text(turn.input, style = MaterialTheme.typography.bodyLarge)
+                        if (turn.input.isNotBlank()) Text(turn.input, style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
                     }
                 }
             }
@@ -638,7 +656,7 @@ private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, o
                 turn.status == TurnStatus.THINKING && turn.reply.isEmpty() && turn.steps.isEmpty(),
                 enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-            ) { ThinkingRow() }
+            ) { ThinkingRow(turn.id) }
             turn.steps.forEachIndexed { index, step ->
                 key((step as? ToolStep)?.callId ?: "note-$index") {
                     Appear(live) {
@@ -675,12 +693,12 @@ private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, o
             ) { shown ->
                 when (shown) {
                     ReplyArea.FAILED -> FailedReply(turn)
-                    ReplyArea.MARKDOWN -> Markdown(
+                    ReplyArea.MARKDOWN -> ChatMarkdown(
                         turn.reply,
                         modifier = Modifier.fillMaxWidth().then(if (turn.status == TurnStatus.ANSWERED) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
                     )
                     ReplyArea.LIVE -> LiveReply(turn.reply, animate = live, answered = turn.status == TurnStatus.ANSWERED)
-                    ReplyArea.THINKING -> ThinkingRow()
+                    ReplyArea.THINKING -> ThinkingRow(turn.id)
                     ReplyArea.CANCELLED -> Text(
                         stringResource(R.string.home_cancelled),
                         style = MaterialTheme.typography.bodyMedium,
@@ -688,6 +706,19 @@ private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, o
                     )
                     ReplyArea.NONE -> Unit
                 }
+            }
+            AnimatedVisibility(
+                turn.status == TurnStatus.THINKING && (area == ReplyArea.MARKDOWN || area == ReplyArea.LIVE),
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+            ) { ThinkingRow(turn.id) }
+            if (turn.status == TurnStatus.CANCELLED && area != ReplyArea.CANCELLED && area != ReplyArea.NONE) {
+                Text(
+                    stringResource(R.string.home_cancelled),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = Space.s),
+                )
             }
             turn.steps.filterIsInstance<ToolStep>().filter { it.tool in CARD_TOOLS }.forEach { step ->
                 key(step.callId) { Appear(live) { ToolCard(step, onSend) { onCard(turn.id, step.callId, it) } } }
@@ -710,6 +741,7 @@ private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, o
 private enum class ReplyArea { NONE, THINKING, MARKDOWN, LIVE, FAILED, CANCELLED }
 
 private const val USER_BUBBLE_FRACTION = 0.85f
+private const val THINKING_CLOCK_SECONDS = 5L
 private val HEADER_FADE = 24.dp
 
 private fun Modifier.fadeTop(clear: Dp, height: Dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -742,13 +774,20 @@ private const val ATTACH_WAIT_MILLIS = 4_000L
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ThinkingRow() {
+private fun ThinkingRow(startedAt: Long) {
     val motion = LocalMotion.current
+    var seconds by remember(startedAt) { mutableLongStateOf((System.currentTimeMillis() - startedAt) / 1000) }
+    LaunchedEffect(startedAt) {
+        while (true) {
+            seconds = (System.currentTimeMillis() - startedAt) / 1000
+            delay(1000 - (System.currentTimeMillis() - startedAt) % 1000)
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (motion.reduced) Spacer(Modifier.size(24.dp)) else LoadingIndicator(Modifier.size(24.dp))
         Spacer(Modifier.size(Space.s))
         Text(
-            stringResource(R.string.home_thinking),
+            if (seconds < THINKING_CLOCK_SECONDS) stringResource(R.string.home_thinking) else stringResource(R.string.home_thinking_for, seconds),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -828,7 +867,7 @@ internal fun StepLine(step: ToolStep) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Composer(busy: Boolean, enterSends: Boolean, onSend: (String) -> Unit, onStop: () -> Unit, onTalk: () -> Unit, onStartTyping: () -> Unit, modelLabel: String? = null, onModel: () -> Unit = {}) {
+private fun Composer(busy: Boolean, enterSends: Boolean, hideKeyboard: Boolean, onSend: (String) -> Unit, onStop: () -> Unit, onTalk: () -> Unit, onStartTyping: () -> Unit, modelLabel: String? = null, onModel: () -> Unit = {}) {
     var text by rememberSaveable { mutableStateOf("") }
     var focused by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -882,9 +921,11 @@ private fun Composer(busy: Boolean, enterSends: Boolean, onSend: (String) -> Uni
             },
         )
     }
+    val dismissKeyboard = rememberKeyboardDismiss()
     val send = {
-        if (text.isNotBlank() || attached.isNotEmpty()) {
+        if (!busy && (text.isNotBlank() || attached.isNotEmpty())) {
             appHaptics.message(Haptic.SEND)
+            if (hideKeyboard) dismissKeyboard()
             onSend(text)
             text = ""
         }
@@ -1004,6 +1045,18 @@ private fun Composer(busy: Boolean, enterSends: Boolean, onSend: (String) -> Uni
                 action()
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun rememberKeyboardDismiss(): () -> Unit {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    return remember(keyboard, focusManager) {
+        {
+            focusManager.clearFocus()
+            keyboard?.hide()
         }
     }
 }

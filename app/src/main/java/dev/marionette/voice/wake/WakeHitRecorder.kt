@@ -1,5 +1,6 @@
 package dev.marionette.voice.wake
 
+import dev.marionette.labs.Labs
 import android.content.Context
 import dev.marionette.BuildConfig
 import dev.marionette.core.Logger
@@ -66,6 +67,7 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
         val dir = dir ?: return
         val pcm = ShortArray(filled) { ring[(end - filled + it + ring.size) % ring.size] }
         val name = "${STAMP.format(Instant.ofEpochMilli(at))}_${kind}_s${"%.3f".format(Locale.ROOT, hit.score)}_v${hit.wakeVotes}.wav"
+        if (Labs.logs) Logger.i("Wake recording $name")
         writer.execute {
             runCatching {
                 val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -131,7 +133,7 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
         private const val WAV_HEADER = 44
 
         private const val BLOCKED_TAIL_MILLIS = 800L
-        private val BLOCKED_GAP_MILLIS = if (BuildConfig.DEBUG) 2_000L else 5 * 60_000L
+        private val BLOCKED_GAP_MILLIS get() = if (BuildConfig.DEBUG || Labs.logs) 2_000L else 5 * 60_000L
         private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss", Locale.ROOT).withZone(ZoneId.systemDefault())
     }
 }

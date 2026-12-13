@@ -42,7 +42,7 @@ data class Recipe(
     val notes: String? = null,
 ) {
     companion object {
-        const val MAX_SERVINGS = 50
+        const val MAX_SERVINGS = 1000
     }
 }
 
@@ -125,7 +125,7 @@ abstract class CardTool<T>(final override val name: String, private val serializ
 }
 
 private const val CARD_RULE =
-    " The card holds the content: do not repeat it in your text. Next to the call write one short line or nothing. The turn ends here."
+    " The turn ends with this call: nothing you write after it is shown. So write the whole answer text first, in the same response, before this call: everything the user asked for that the card does not hold (a comparison, a plan, an explanation). Do not repeat the card's content in that text."
 
 private fun String?.clean(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 

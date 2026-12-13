@@ -1,6 +1,7 @@
 package dev.marionette.voice.stt
 
 import dev.marionette.core.Logger
+import dev.marionette.voice.CommandRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -28,6 +29,8 @@ class FallbackSpeechToText(
                 session.accept(pcm, count)
                 synchronized(audio) { audio += pcm.copyOf(count) }
             }
+
+            override fun speech() = session.speech()
 
             override fun speculate() = session.speculate()
 
@@ -60,9 +63,11 @@ class FallbackSpeechToText(
                 if (early != null) {
                     early.getOrNull()?.let { return@coroutineScope it }
                     Logger.w("${primary.name} STT failed, using ${fallback.name}", early.exceptionOrNull())
+                    CommandRecorder.note("primary_failed", early.exceptionOrNull()?.message)
                     return@coroutineScope local() ?: throw early.exceptionOrNull()!!
                 }
                 Logger.i("${primary.name} STT slow, racing ${fallback.name}")
+                CommandRecorder.note("primary_slow")
                 val device = async { attempt { local() ?: throw SttException("${fallback.name} STT failed") } }
                 var failure: Throwable? = null
                 val text = withTimeoutOrNull(maxWaitMillis) {
@@ -77,6 +82,7 @@ class FallbackSpeechToText(
                         consumed += from
                         result.getOrNull()?.let {
                             Logger.i("STT result from $from")
+                            CommandRecorder.note("result_from", from)
                             winner = it
                         }
                         if (winner == null) failure = failure?.takeIf { it is IOException } ?: result.exceptionOrNull()

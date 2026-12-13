@@ -22,6 +22,7 @@ import dev.marionette.settings.SilenceButton
 import dev.marionette.voice.stt.GeminiOnDevice
 import dev.marionette.voice.stt.OnDeviceState
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -537,6 +538,16 @@ fun ConversationScreen(onBack: () -> Unit, onOpenHoldPhrases: () -> Unit) {
                 item { i, n ->
                     SwitchRow(
                         i, n,
+                        headline = stringResource(R.string.voice_spoken_replies),
+                        supporting = stringResource(R.string.voice_spoken_replies_body),
+                        checked = settings.spokenReplies,
+                        leading = { SettingsIcon(Icons.Rounded.RecordVoiceOver) },
+                        onCheckedChange = { on -> updateSettings { it.copy(spokenReplies = on) } },
+                    )
+                }
+                item { i, n ->
+                    SwitchRow(
+                        i, n,
                         headline = stringResource(R.string.voice_earcons),
                         supporting = stringResource(R.string.voice_earcons_body, agentName()),
                         checked = settings.earcons,
@@ -588,6 +599,16 @@ fun ConversationScreen(onBack: () -> Unit, onOpenHoldPhrases: () -> Unit) {
                         checked = settings.enterSends,
                         leading = { SettingsIcon(Icons.AutoMirrored.Rounded.KeyboardReturn) },
                         onCheckedChange = { on -> updateSettings { it.copy(enterSends = on) } },
+                    )
+                }
+                item { i, n ->
+                    SwitchRow(
+                        i, n,
+                        headline = stringResource(R.string.settings_hide_keyboard),
+                        supporting = stringResource(R.string.settings_hide_keyboard_body),
+                        checked = settings.hideKeyboardOnSend,
+                        leading = { SettingsIcon(Icons.Rounded.KeyboardHide) },
+                        onCheckedChange = { on -> updateSettings { it.copy(hideKeyboardOnSend = on) } },
                     )
                 }
             }

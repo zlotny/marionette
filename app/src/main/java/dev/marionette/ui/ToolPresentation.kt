@@ -98,6 +98,7 @@ object ToolPresentations {
         "create_event" to ToolPresentation(Icons.Rounded.CalendarMonth, R.string.tool_create_event, R.string.tool_create_event_desc, R.string.activity_create_event),
         "list_events" to ToolPresentation(Icons.Rounded.CalendarMonth, R.string.tool_list_events, R.string.tool_list_events_desc, R.string.activity_list_events),
         "device_setting" to ToolPresentation(Icons.Rounded.Tune, R.string.tool_device_setting, R.string.tool_device_setting_desc, R.string.activity_device_setting),
+        "assistant_setting" to ToolPresentation(Icons.Rounded.Tune, R.string.tool_assistant_setting, R.string.tool_assistant_setting_desc, R.string.activity_assistant_setting),
         "open_app" to ToolPresentation(Icons.Rounded.Apps, R.string.tool_open_app, R.string.tool_open_app_desc, R.string.activity_open_app),
         "ui_read" to ToolPresentation(Icons.Rounded.Visibility, R.string.tool_ui_read, R.string.tool_ui_read_desc, R.string.activity_ui_read),
         "ui_act" to ToolPresentation(Icons.Rounded.TouchApp, R.string.tool_ui_act, R.string.tool_ui_act_desc, R.string.activity_ui_act),

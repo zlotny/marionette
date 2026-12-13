@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Translate
@@ -58,6 +59,8 @@ object SettingsIndex {
         add(SettingsEntry(R.string.appearance_title, SettingsNavigation.Appearance, Icons.Rounded.Palette, listOf(app)))
         add(SettingsEntry(R.string.notifications_title, SettingsNavigation.Notifications, Icons.Rounded.Notifications, listOf(app)))
         add(SettingsEntry(R.string.settings_credentials, SettingsNavigation.Credentials, Icons.Rounded.Key, listOf(app)))
+        add(SettingsEntry(R.string.labs_title, SettingsNavigation.Labs, Icons.Rounded.Science, listOf(app)))
+        addAll(under(Icons.Rounded.Science, SettingsNavigation.Labs, app, R.string.labs_title, titles = listOf(R.string.labs_all, R.string.labs_audio, R.string.labs_commands, R.string.labs_logs, R.string.labs_mark, R.string.labs_delete)))
         add(SettingsEntry(R.string.activity_title, ActivityRoute, Icons.Rounded.History, listOf(app)))
         add(SettingsEntry(R.string.settings_about, SettingsNavigation.About, Icons.Rounded.Info, listOf(app)))
 
@@ -81,8 +84,8 @@ object SettingsIndex {
         )))
         add(SettingsEntry(R.string.audio_devices_phone, SettingsNavigation.AudioDevices, Icons.Rounded.Headphones, listOf(voice, R.string.audio_devices_title)))
         addAll(under(Icons.Rounded.Forum, SettingsNavigation.Conversation, voice, R.string.voice_group_conversation, titles = listOf(
-            R.string.voice_silence, R.string.voice_follow_up, R.string.voice_earcons, R.string.voice_warm_up,
-            R.string.voice_silence_buttons, R.string.settings_enter_sends, R.string.voice_earcons_volume,
+            R.string.voice_silence, R.string.voice_follow_up, R.string.voice_spoken_replies, R.string.voice_earcons, R.string.voice_warm_up,
+            R.string.voice_silence_buttons, R.string.settings_enter_sends, R.string.settings_hide_keyboard, R.string.voice_earcons_volume,
         )))
         add(SettingsEntry(R.string.voice_hold_title, SettingsNavigation.HoldPhrases, Icons.Rounded.Forum, listOf(voice, R.string.voice_group_conversation)))
         addAll(under(Icons.Rounded.Forum, SettingsNavigation.HoldPhrases, voice, R.string.voice_group_conversation, R.string.voice_hold_title, titles = listOf(

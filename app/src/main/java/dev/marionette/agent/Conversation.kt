@@ -22,6 +22,10 @@ enum class TurnSource { TEXT, VOICE, DEBUG }
 @Serializable
 enum class TurnStatus { THINKING, ANSWERED, FAILED, CANCELLED }
 
+private fun Turn.settled(): Turn =
+    if (status != TurnStatus.CANCELLED && status != TurnStatus.FAILED) this
+    else copy(steps = steps.map { if (it is ToolStep && it.status == StepStatus.RUNNING) it.copy(status = StepStatus.FAILED) else it })
+
 @Serializable
 enum class StepStatus { RUNNING, DONE, FAILED, DECLINED }
 
@@ -102,10 +106,15 @@ class Conversation(
     }
 
     fun update(id: Long, transform: (Turn) -> Turn) {
+        updateLocked(id, transform)?.let(onFirstAnswer)
+    }
+
+    @Synchronized
+    private fun updateLocked(id: Long, transform: (Turn) -> Turn): Chat? {
         var answered: Chat? = null
         val apply = { chat: Chat ->
             val before = chat.turns.firstOrNull { it.id == id }?.status
-            val turns = chat.turns.map { turn -> if (turn.id == id) transform(turn) else turn }
+            val turns = chat.turns.map { turn -> if (turn.id == id) transform(turn).settled() else turn }
             val after = turns.firstOrNull { it.id == id }?.status
             val settledNow = before == TurnStatus.THINKING && after != null && after != TurnStatus.THINKING
             chat.copy(turns = turns, updated = if (settledNow) System.currentTimeMillis() else chat.updated).also { next ->
@@ -119,7 +128,7 @@ class Conversation(
         } else {
             _chats.value.firstOrNull { chat -> chat.turns.any { it.id == id } }?.let { change(it.id, persist, apply) }
         }
-        answered?.let(onFirstAnswer)
+        return answered
     }
 
     fun newChat() {
@@ -220,7 +229,7 @@ class Conversation(
                 runCatching { AppJson.decodeFromString(Chat.serializer(), file.readText()) }
                     .onFailure { Logger.w("Chat load failed: ${file.name}", it) }
                     .getOrNull()
-                    ?.let { chat -> chat.copy(turns = chat.turns.map { if (it.status == TurnStatus.THINKING) it.copy(status = TurnStatus.CANCELLED) else it }) }
+                    ?.let { chat -> chat.copy(turns = chat.turns.map { if (it.status == TurnStatus.THINKING) it.copy(status = TurnStatus.CANCELLED).settled() else it }) }
             }
         }
         _chats.update { current -> (current + loaded.filterNot { chat -> current.any { it.id == chat.id } }).sortedByDescending { it.updated } }

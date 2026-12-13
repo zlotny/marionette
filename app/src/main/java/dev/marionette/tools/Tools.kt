@@ -53,6 +53,7 @@ object Tools {
         ShowLinksTool(),
         OpenSettingsTool(),
         DeviceSettingTool(),
+        AssistantSettingTool(),
         UiReadTool(),
         UiActTool(),
         ScreenCaptureTool(),

@@ -29,6 +29,8 @@
     <string name="voice_silence_volume_note">With the screen on, volume keys need screen control (accessibility). With the screen off they work on the phone speaker only.</string>
     <string name="settings_enter_sends">Enter key sends</string>
     <string name="settings_enter_sends_body">Off: Enter adds a new line and the send button sends.</string>
+    <string name="settings_hide_keyboard">Hide keyboard on send</string>
+    <string name="settings_hide_keyboard_body">The keyboard closes when you send a message, so the whole chat shows.</string>
     <string name="chats_typed">Typed</string>
     <string name="chats_voice">Voice</string>
     <string name="chats_typed_empty">No typed chats.</string>
@@ -160,4 +162,28 @@
     <string name="translation_no_voice">No voice installed for %1$s.</string>
     <string name="license_source">Source code under the license in its repository.</string>
     <string name="license_downloaded">Downloaded on request.</string>
+    <string name="labs_title">Labs</string>
+    <string name="labs_summary_off">Off</string>
+    <string name="labs_note">Records data on this phone to find problems: audio, requests, logs and phone state. Nothing leaves the phone. Turn it on where a problem happens, use the app, then turn it off.</string>
+    <string name="labs_all">Record everything</string>
+    <string name="labs_recording">Recording</string>
+    <string name="labs_not_recording">Nothing is recorded</string>
+    <string name="labs_group_record">Record</string>
+    <string name="labs_audio">Microphone audio</string>
+    <string name="labs_audio_body">Everything the microphone hears while Marionette listens. Last 4 hours, about 115 MB per hour.</string>
+    <string name="labs_commands">Requests</string>
+    <string name="labs_commands_body">For each request: the audio, the audio sent to recognition, the transcript, the end of speech and the recognizer used. Last 300.</string>
+    <string name="labs_logs">Logs and phone state</string>
+    <string name="labs_logs_body">Full app logs with transcripts, turn traces, and audio devices, network, battery and screen every 30 s and on each change.</string>
+    <string name="labs_group_data">Data</string>
+    <string name="labs_mark">Mark a problem now</string>
+    <plurals name="labs_mark_body">
+        <item quantity="one">%d mark. Tap it when something fails, to find the moment later.</item>
+        <item quantity="other">%d marks. Tap it when something fails, to find the moment later.</item>
+    </plurals>
+    <string name="labs_delete">Delete all Labs data</string>
+    <string name="labs_delete_body">%1$s in use</string>
+    <string name="labs_delete_title">Delete all Labs data?</string>
+    <string name="labs_delete_confirm">This deletes %1$s of recordings, logs and marks. Switches stay as they are.</string>
+    <string name="labs_folder">Folder: %1$s</string>
 </resources>

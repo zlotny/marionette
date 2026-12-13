@@ -5,7 +5,8 @@ import org.junit.Test
 
 class NarrationTest {
     private val spoken = mutableListOf<String>()
-    private val narration = Narration { spoken += it }
+    private val shown = mutableListOf<String>()
+    private val narration = Narration({ spoken += it }) { shown += unspoken() }
 
     @Test
     fun speaksTextThatStreamsWhileAServerToolRuns() {
@@ -32,5 +33,31 @@ class NarrationTest {
         narration.append("Hola.")
         assertEquals(emptyList<String>(), spoken)
         assertEquals("Hola.", narration.withoutSpoken("Hola."))
+    }
+
+    @Test
+    fun showsOnlyTheUnspokenRestWhenAServerToolStarts() {
+        narration.append("Lo compruebo rápido. Y")
+        narration.tool("t1", running = true)
+        assertEquals(listOf("Lo compruebo rápido."), spoken)
+        assertEquals(listOf(" Y"), shown)
+        assertEquals(" Y", narration.unspoken())
+    }
+
+    @Test(timeout = 10_000)
+    fun callbacksNeverRunUnderTheNarrationLock() {
+        val store = Any()
+        val narration = Narration({ synchronized(store) { } }) { synchronized(store) { unspoken() } }
+        val writer = Thread {
+            repeat(20_000) { i ->
+                narration.tool("t", running = i % 2 == 0)
+                narration.append("Frase $i. ")
+            }
+        }
+        val reader = Thread { repeat(20_000) { synchronized(store) { narration.unspoken() } } }
+        writer.start()
+        reader.start()
+        writer.join()
+        reader.join()
     }
 }

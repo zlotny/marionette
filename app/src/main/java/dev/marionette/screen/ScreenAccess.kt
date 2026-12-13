@@ -63,6 +63,11 @@ class MarionetteAccessibilityService : AccessibilityService() {
 
     fun foregroundPackage(): String? = rootInActiveWindow?.packageName?.toString()
 
+    fun visiblePackages(): Set<String> = windows.asSequence()
+        .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        .mapNotNull { it.root?.packageName?.toString() }
+        .toSet()
+
     @Volatile
     var lastPackage: String? = null
         private set

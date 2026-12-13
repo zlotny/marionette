@@ -14,7 +14,12 @@ class SilencingToolsTest {
             assertTrue(media.silencesTurn(jsonOf("action" to it), ToolResults.ok("state" to "playing")))
         }
         assertTrue(PlayMediaTool().silencesTurn(jsonOf("query" to "jazz"), ToolResults.ok("status" to "playing")))
-        assertTrue(CallTool().silencesTurn(jsonOf("number" to "123"), ToolResults.ok()))
+        assertTrue(CallTool().silencesTurn(jsonOf("number" to "123"), ToolResults.ok("status" to "calling")))
+    }
+
+    @Test
+    fun emergencyDialerIsSpoken() {
+        assertFalse(CallTool().silencesTurn(jsonOf("number" to "112"), ToolResults.ok("status" to "dialer_open")))
     }
 
     @Test

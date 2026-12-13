@@ -56,6 +56,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -135,7 +136,7 @@ fun AttachSheet(onPick: (AttachKind) -> Unit, onDismiss: () -> Unit, onRecent: (
         MarionetteApp.graph.scope.launch { Attachments.add(AttachmentReader.read(context, uri, "image/jpeg")) }
         onDismiss()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             RecentPhotos(onPick = recent)
             Option(Icons.Rounded.PhotoCamera, R.string.attach_camera) { pick(AttachKind.CAMERA) }

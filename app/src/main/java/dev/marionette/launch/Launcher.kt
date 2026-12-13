@@ -117,6 +117,13 @@ class Launcher(private val context: Context, private val isKeyguardShowing: () -
         launch.result.complete(LaunchStatus.FAILED)
     }
 
+    fun cancelPending() {
+        main.post {
+            pending?.result?.complete(LaunchStatus.FAILED)
+            clearPending()
+        }
+    }
+
     private fun clearPending() {
         pending = null
         main.removeCallbacks(runFallback)

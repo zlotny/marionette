@@ -51,7 +51,7 @@ class ToolSelectorsTest {
     @Test
     fun buildsWeeklyRules() {
         assertEquals("FREQ=WEEKLY;BYDAY=MO,WE,FR", Recurrence.weekly(listOf("mon", "wed", "fri"), null))
-        assertEquals("FREQ=WEEKLY;BYDAY=TU;UNTIL=20261231T235959Z", Recurrence.weekly(listOf("Tuesday"), "2026-12-31"))
+        assertEquals("FREQ=WEEKLY;BYDAY=TU;UNTIL=${Recurrence.untilStamp(java.time.LocalDate.of(2026, 12, 31))}", Recurrence.weekly(listOf("Tuesday"), "2026-12-31"))
         assertNull(Recurrence.weekly(listOf("someday"), null))
         assertEquals("P3600S", Recurrence.duration(3_600_000))
     }

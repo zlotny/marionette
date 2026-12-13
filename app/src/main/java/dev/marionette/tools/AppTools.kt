@@ -1,5 +1,7 @@
 package dev.marionette.tools
 
+import dev.marionette.R
+import android.content.res.Resources
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -23,6 +25,7 @@ object InstalledApps {
     private const val CACHE_MILLIS = 120_000L
     private val MARKS = Regex("\\p{M}+")
     private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+    private val APOSTROPHES = Regex("[\\u02B9-\\u02BC\\u2018\\u2019'`]")
 
     @Volatile private var cached: Pair<Long, List<InstalledApp>>? = null
 
@@ -45,7 +48,15 @@ object InstalledApps {
     }
 
     fun fold(text: String): String =
-        Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(MARKS, "").replace(NON_WORD, " ").trim()
+        Normalizer.normalize(latin(text).lowercase(), Normalizer.Form.NFD).replace(MARKS, "").replace(APOSTROPHES, "").replace(NON_WORD, " ").trim()
+
+    private val toLatin by lazy { runCatching { android.icu.text.Transliterator.getInstance("Any-Latin") }.getOrNull() }
+
+    private fun latin(input: String): String {
+        val text = if (Syllabics.hasAny(input)) Syllabics.toLatin(input) else input
+        if (text.none { it.isLetter() && Character.UnicodeScript.of(it.code) != Character.UnicodeScript.LATIN }) return text
+        return runCatching { synchronized(this) { toLatin?.transliterate(text) } }.getOrNull() ?: text
+    }
 
     fun match(apps: List<InstalledApp>, query: String): List<InstalledApp> {
         val q = fold(query)
@@ -254,11 +265,24 @@ class CopyTextTool : Tool {
 
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
 
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? {
+        val text = args.string("text")?.trim().orEmpty()
+        return when {
+            text.startsWith("http://") || text.startsWith("https://") -> res.getString(R.string.spoken_link_copied)
+            text.length in 1..SPOKEN_COPY_CHARS -> res.getString(R.string.spoken_copied, text)
+            else -> res.getString(R.string.spoken_copied_long)
+        }
+    }
+
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val text = args.string("text")?.takeIf { it.isNotEmpty() } ?: return ToolResults.error("bad_arguments", "text is required.")
         withContext(Dispatchers.Main) {
             ctx.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Marionette", text))
         }
         return ToolResults.ok("status" to "copied", "characters" to text.length)
+    }
+
+    private companion object {
+        const val SPOKEN_COPY_CHARS = 40
     }
 }

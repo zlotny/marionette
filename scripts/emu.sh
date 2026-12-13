@@ -10,7 +10,7 @@ DEFAULT_MINUTES=15
 MAX_MINUTES=60
 GRACE_SECONDS=${EMU_GRACE_SECONDS:-300}
 
-running() { pgrep -f "qemu-system.*marionette" >/dev/null; }
+running() { pgrep -x "qemu-system-aarch64-headless" >/dev/null; }
 
 lease() {
   mkdir -p build
@@ -23,7 +23,7 @@ lease() {
 stop() {
   adb -s "$SERIAL" emu kill >/dev/null 2>&1 || true
   for _ in $(seq 1 60); do running || break; sleep 1; done
-  if running; then pkill -f "qemu-system.*marionette" || true; sleep 3; fi
+  if running; then pkill -x "qemu-system-aarch64-headless" || true; sleep 3; fi
   rm -f "$LEASE"
   running && { echo "still running"; return 1; }
   echo stopped

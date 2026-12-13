@@ -78,6 +78,9 @@ object SettingsNavigation {
     object ScreenControl
 
     @Serializable
+    object Labs
+
+    @Serializable
     object About
 }
 
@@ -117,5 +120,6 @@ fun NavGraphBuilder.settingsGraph(nav: NavHostController) {
     screen<SettingsNavigation.Places> { PlacesScreen(onBack = nav::navigateUp) }
     screen<SettingsNavigation.Permissions> { PermissionsScreen(onBack = nav::navigateUp) }
     screen<SettingsNavigation.ScreenControl> { ScreenControlScreen(onBack = nav::navigateUp) }
+    screen<SettingsNavigation.Labs> { LabsScreen(onBack = nav::navigateUp) }
     screen<SettingsNavigation.About> { AboutScreen(onBack = nav::navigateUp) }
 }

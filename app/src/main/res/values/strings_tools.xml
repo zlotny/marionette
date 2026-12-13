@@ -2,4 +2,9 @@
 <resources>
     <string name="confirm_delete_event_on">Delete the event %1$s on %2$s?</string>
     <string name="confirm_delete_event_series">Delete the event %1$s with all its repeats?</string>
+    <string name="confirm_delete_event_from">Delete the event %1$s from %2$s on? Earlier repeats stay.</string>
+    <plurals name="confirm_delete_events">
+        <item quantity="one">Delete %1$d event \"%2$s\"?</item>
+        <item quantity="other">Delete %1$d events \"%2$s\"?</item>
+    </plurals>
 </resources>

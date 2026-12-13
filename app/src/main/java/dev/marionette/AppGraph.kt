@@ -1,5 +1,6 @@
 package dev.marionette
 
+import dev.marionette.labs.Labs
 import dev.marionette.core.UpdateCheck
 import android.content.Context
 import dev.marionette.agent.ActionLog
@@ -33,7 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 class AppGraph(context: Context) {
     val app: Context = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Logger.e("App task failed", e) })
-    val settings = SettingsStore(app, scope)
+    val settings = SettingsStore(app, scope).also { Labs.start(app, scope, it.settings) }
     val audioRoutes = AudioRoutes(app, scope, File(app.filesDir, "audio-devices.json")).also { it.start() }
     val device = DeviceSnapshotProvider(app, { AudioRoute.ANDROID_AUTO_ID in audioRoutes.connected.value }, audioRoutes::describe) { playback.isHeld(it) }
     val launcher = Launcher(app) { device.isKeyguardShowing }

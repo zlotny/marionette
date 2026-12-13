@@ -1,6 +1,7 @@
 package dev.marionette.llm
 
 import kotlinx.serialization.json.JsonObject
+import java.io.IOException
 
 data class ToolCall(val id: String, val name: String, val arguments: String)
 
@@ -17,6 +18,8 @@ data class Usage(val inputTokens: Int, val outputTokens: Int)
 data class LlmReply(val text: String, val toolCalls: List<ToolCall>, val usage: Usage?, val native: List<JsonObject> = emptyList(), val stopReason: String? = null)
 
 class LlmException(val status: Int?, message: String, val retryAfterSeconds: Long? = null) : Exception(message)
+
+class StreamCut : IOException("The reply stream ended before it finished")
 
 interface LlmBackend {
     suspend fun complete(

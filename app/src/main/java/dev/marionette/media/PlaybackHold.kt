@@ -3,6 +3,7 @@ package dev.marionette.media
 import dev.marionette.audio.CallModes
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.session.MediaController
@@ -27,10 +28,12 @@ class PlaybackHold(private val context: Context) {
     @Volatile private var paused: MediaController? = null
     @Volatile private var focusHeld = false
     @Volatile private var keepPaused = false
+    @Volatile private var privateOutput = false
 
     fun hold() {
         if (paused != null || focusHeld) return
         keepPaused = false
+        privateOutput = hasPrivateOutput()
         val playing = playingController()
         if (playing != null) {
             playing.transportControls.pause()
@@ -53,6 +56,7 @@ class PlaybackHold(private val context: Context) {
     }
 
     suspend fun release() {
+        if (privateOutput && !hasPrivateOutput()) paused = null
         paused?.let { controller ->
             if (audio.mode in CallModes.ANY) MarionetteApp.graph.scope.launch { resumeAfterCall(controller) } else controller.transportControls.play()
         }
@@ -77,6 +81,9 @@ class PlaybackHold(private val context: Context) {
     private fun playingController(): MediaController? =
         MediaSessions.active(context).firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
 
+    private fun hasPrivateOutput(): Boolean =
+        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in PRIVATE_OUTPUTS }
+
     private fun sendKey(code: Int) {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
@@ -85,5 +92,9 @@ class PlaybackHold(private val context: Context) {
     companion object {
         private const val FOCUS_SETTLE_MILLIS = 400L
         private const val CALL_WAIT_MILLIS = 2 * 3_600_000L
+        private val PRIVATE_OUTPUTS = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
+        )
     }
 }

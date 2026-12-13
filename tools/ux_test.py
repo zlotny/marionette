@@ -38,6 +38,8 @@ REPLIES = [
     ("tarjetas", {"tool": "show_quiz", "args": {"title": "Verbos en inglés", "mode": "flashcards", "questions": [{"prompt": "go", "options": ["went / gone"], "correct": 0, "explanation": "Verbo irregular."}, {"prompt": "eat", "options": ["ate / eaten"], "correct": 0}]}}),
     ("traduce", {"tool": "show_translation", "args": {"text": "¿Dónde está la estación de tren?", "from": "es", "to": "ja", "translation": "駅はどこですか？", "pronunciation": "eki wa doko desu ka"}}),
     ("enlaces", {"text": "Estas son las mejores fuentes.", "tool": "show_links", "args": {"links": [{"url": "https://developer.android.com/", "title": "Android Developers", "snippet": "Documentación oficial de Android."}, {"url": "https://kotlinlang.org/docs/home.html", "title": "Kotlin docs", "source": "Kotlin"}]}}),
+    ("notas", {"tool": "suggest_replies", "args": {"replies": ["Ponme un recordatorio", "Ábreme Keep en Play Store"]}, "after": "No tienes ninguna app de notas ni de recordatorios. Lo más parecido es Calendar."}),
+    ("aplicaciones", {"tool": "list_apps", "args": {}, "after": " ".join(["Tienes instaladas muchas aplicaciones, entre ellas el reloj, la cámara, el calendario y los mapas."] * 4)}),
     ("cuento", {"text": " ".join(["Había una vez un pueblo pequeño junto a un río muy largo, donde cada mañana la gente se despertaba con el canto de los pájaros."] * 6)}),
 ]
 
@@ -47,6 +49,7 @@ SCENARIOS = [
     {"name": "launch_then_follow_up", "trigger": "WAKE_WORD", "stt": ["pon un temporizador de cinco minutos"], "inject": 1},
     {"name": "follow_up_speech", "trigger": "WAKE_WORD", "stt": ["qué hora es", "y en Tokio"], "inject": 2},
     {"name": "confirm_by_voice", "trigger": "WAKE_WORD", "stt": ["mándale un sms a Lucía que llego tarde", "no"], "inject": 2},
+    {"name": "actions_while_speaking", "trigger": "WAKE_WORD", "stt": ["qué aplicaciones tengo"], "inject": 1, "cancel_after_speak_s": 4},
     {"name": "cancel_while_speaking", "trigger": "WAKE_WORD", "stt": ["cuéntame un cuento"], "inject": 1, "cancel_after_speak_s": 1.5},
     {"name": "volume_key_silences", "trigger": "WAKE_WORD", "stt": ["cuéntame un cuento"], "inject": 1, "key_after_speak_s": (1.5, "KEYCODE_VOLUME_DOWN")},
     {"name": "no_speech", "trigger": "WAKE_WORD", "stt": [], "inject": 0},
@@ -420,6 +423,8 @@ def run_scenario(sc, out_dir, events):
         seen = len(items)
         if cancel_at and time.time() >= cancel_at:
             cancel_at = float("inf")
+            shot += 1
+            screencap(os.path.join(shots, f"{shot:02d}_before_cancel.png"))
             broadcast("DEBUG_CANCEL")
         if key_at and time.time() >= key_at:
             key_at = float("inf")

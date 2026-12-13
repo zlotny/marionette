@@ -64,7 +64,7 @@ private fun select(
         .map { it to (if (from == null) 0 else TitleMatch.rank(it.title, from)) }
         .filter { it.second != null && it.second!! <= maxRank }
     val best = candidates.minOfOrNull { it.second!! }
-    val matches = candidates.filter { many || it.second == best }.map { it.first }.sortedByDescending { it.postTime }
+    val matches = candidates.filter { (many && from == null) || it.second == best }.map { it.first }.sortedByDescending { it.postTime }
     if (matches.isEmpty()) {
         val hint = if (from != null) "No open notification from that sender. To message them, use send_message with to." else "No matching notification. Call read_notifications."
         return Selection.Failed(ToolResults.error("not_found", hint))
@@ -112,15 +112,26 @@ class ReadNotificationsTool : Tool {
         val includeSilent = args.boolean("include_silent") ?: false
         val from = args.string("from")?.takeIf { it.isNotBlank() }?.let(InstalledApps::fold)
         val blocked = ctx.blockedPackages()
-        val items = listener.activeNotifications.orEmpty()
+        val visible = listener.activeNotifications.orEmpty()
             .filter { it.packageName !in blocked }
+            .filter { includeSilent || (!it.isOngoing && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) }
+        val items = visible
             .filter { appFilter == null || it.packageName in appFilter }
             .filter { from == null || from in InstalledApps.fold(it.title.orEmpty()) }
-            .filter { includeSilent || (!it.isOngoing && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) }
             .sortedByDescending { it.postTime }
             .take((args.int("limit") ?: 10).coerceIn(1, 50))
+        val others = if (items.isEmpty() && (appFilter != null || from != null)) {
+            visible.sortedByDescending { it.postTime }.take(OTHER_SENDERS).map { sbn ->
+                val app = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
+                "$app: ${sbn.title.orEmpty()}"
+            }.distinct().takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         return ToolResults.ok(
             "count" to items.size,
+            "other_notifications" to others,
+            "note" to "Nothing matches the filter. other_notifications lists what is there (app: title); a message the user means may be one of them.".takeIf { others != null },
             "notifications" to items.map { sbn ->
                 val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
                 mapOf(
@@ -135,7 +146,12 @@ class ReadNotificationsTool : Tool {
             },
         )
     }
+
+    private companion object {
+        const val OTHER_SENDERS = 8
+    }
 }
+
 
 class ReplyNotificationTool : Tool {
     override val name = "reply_notification"
@@ -169,6 +185,9 @@ class ReplyNotificationTool : Tool {
             }
         }
     }
+
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? =
+        result.string("to")?.takeIf { result.string("status") == "sent" }?.let { res.getString(R.string.spoken_sent, it) }
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val sbn = NotificationReplies.byKey(args.string("key").orEmpty()) ?: return ToolResults.error("gone", "That notification is gone. Use send_message.")
@@ -216,7 +235,8 @@ class NotificationActionTool : Tool {
     override val description =
         "Press a button on a notification by its title, such as \"Mark as read\", \"Exit navigation\", \"Snooze\" or \"Add 1 min\" on a timer. " +
             "Omit action to open the notification itself. Select it by id, or directly by app and from without reading first. " +
-            "times presses the same button several times (add 4 minutes to a timer: action \"Add 1 min\", times 4). all presses it on every matching notification."
+            "times presses the same button several times (add 4 minutes to a timer: action \"Add 1 min\", times 4). all presses it on every matching notification. " +
+            "Buttons that accept, approve, pay, call or delete ask the user first."
     override val parameters = schema {
         string("id", "Notification id from read_notifications.")
         string("app", "App name, e.g. Clock or WhatsApp.")
@@ -230,6 +250,22 @@ class NotificationActionTool : Tool {
 
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
 
+    override suspend fun resolve(args: JsonObject, ctx: ToolContext): Resolution {
+        val listener = MarionetteNotificationListener.instance ?: return Resolution.Ready(args)
+        val wanted = args.string("action")?.takeIf { it.isNotBlank() } ?: return Resolution.Ready(args)
+        val found = select(listener, args, ctx, many = args.boolean("all") == true) { buttonFor(it, wanted) != null } as? Selection.Found ?: return Resolution.Ready(args)
+        val sensitive = found.items.firstNotNullOfOrNull { sbn ->
+            buttonFor(sbn, wanted)?.takeIf { it.remoteInputs.isNullOrEmpty() && NotificationButtons.callsOrSends(it.title?.toString().orEmpty()) }?.let { it to sbn }
+        } ?: return Resolution.Ready(args)
+        val app = ctx.context.appLabel(sensitive.second.packageName)
+        return Resolution.Ready(JsonObject(args + mapOf(CONFIRM_BUTTON to JsonPrimitive(sensitive.first.title.toString()), CONFIRM_APP to JsonPrimitive(app))))
+    }
+
+    override fun needsConfirmation(args: JsonObject) = args.containsKey(CONFIRM_BUTTON)
+
+    override fun confirmationPrompt(args: JsonObject, res: Resources): String =
+        res.getString(R.string.confirm_notification_button, args.string(CONFIRM_BUTTON).orEmpty(), args.string(CONFIRM_APP).orEmpty())
+
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
         val (listener, error) = listenerOrError()
         if (listener == null) return error!!
@@ -241,9 +277,10 @@ class NotificationActionTool : Tool {
         }
         if (wanted != null) {
             targets.mapNotNull { buttonFor(it, wanted) }.firstOrNull { button ->
-                button.remoteInputs?.isNotEmpty() == true || NotificationButtons.callsOrSends(button.title?.toString().orEmpty())
+                button.remoteInputs?.isNotEmpty() == true ||
+                    (NotificationButtons.callsOrSends(button.title?.toString().orEmpty()) && button.title?.toString() != args.string(CONFIRM_BUTTON))
             }?.let { button ->
-                return ToolResults.error("not_allowed", "\"${button.title}\" calls, sends, approves or deletes. Use call or send_message, which ask the user first, or tell the user to press it.")
+                return ToolResults.error("not_allowed", "\"${button.title}\" writes a reply. Use reply_notification or send_message.")
             }
         }
         val times = (args.int("times") ?: 1).coerceIn(1, MAX_TIMES)
@@ -277,6 +314,8 @@ class NotificationActionTool : Tool {
     companion object {
         private const val MAX_TIMES = 20
         private const val PRESS_GAP_MILLIS = 350L
+        private const val CONFIRM_BUTTON = "confirm_button"
+        private const val CONFIRM_APP = "confirm_app"
     }
 }
 
@@ -290,9 +329,10 @@ class DismissNotificationTool : Tool {
         string("app", "Dismiss every notification of this app.")
         string("from", "Dismiss the notifications whose title contains this text.")
         boolean("all", "Dismiss every clearable notification.")
+        string("keep_app", "With all: keep the notifications of this app.")
     }
 
-    override fun summary(args: JsonObject) = args.string("id") ?: listOfNotNull(args.string("app"), args.string("from")).joinToString(" · ")
+    override fun summary(args: JsonObject) = listOfNotNull(args.string("app"), args.string("from")).joinToString(" · ")
 
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
 
@@ -301,9 +341,12 @@ class DismissNotificationTool : Tool {
         if (listener == null) return error!!
         if (args.string("id") == "all" || (args.boolean("all") == true && args.string("app") == null && args.string("from") == null)) {
             val blocked = ctx.blockedPackages()
-            val clearable = listener.activeNotifications.orEmpty().filter { it.isClearable && it.packageName !in blocked }
+            val kept = args.string("keep_app")?.takeIf { it.isNotBlank() }?.let { query ->
+                InstalledApps.match(InstalledApps.list(ctx.context.packageManager), query).map { it.packageName }.toSet().ifEmpty { setOf(query) }
+            }.orEmpty()
+            val clearable = listener.activeNotifications.orEmpty().filter { it.isClearable && it.packageName !in blocked && it.packageName !in kept }
             clearable.forEach { listener.cancelNotification(it.key) }
-            return ToolResults.ok("status" to "dismissed", "count" to clearable.size)
+            return ToolResults.ok("status" to "dismissed", "count" to clearable.size, "kept_app" to args.string("keep_app")?.takeIf { kept.isNotEmpty() })
         }
         val targets = when (val selection = select(listener, args, ctx, many = true)) {
             is Selection.Failed -> return selection.result
@@ -331,5 +374,9 @@ object NotificationButtons {
             )?.first
     }
 
-    fun callsOrSends(title: String): Boolean = InstalledApps.fold(title).let { CALL_OR_SEND.containsMatchIn(it) || APPROVE_OR_DELETE.containsMatchIn(it) }
+    private val OTHER_LANGUAGES = Regex(
+        """(?:^|\s)(supprim|envoy|appel|repond|payer|losch|anruf|antwort|bezahl|bestatig|erlaub|genehmig|exclu|ligar|chiam|rispond|invia|conferm|udal|otprav|pozvon|oplat|podtverd|otvet|gonder|onayla|usun|wysl|zadzwon|zaplac|potwierdz|approuv|autoris|godkend|verwijder|verstuur|betaal|bevestig|sil(?:\s|$)|ara(?:\s|$)|ode(?:\s|$))""",
+    )
+
+    fun callsOrSends(title: String): Boolean = InstalledApps.fold(title).let { CALL_OR_SEND.containsMatchIn(it) || APPROVE_OR_DELETE.containsMatchIn(it) || OTHER_LANGUAGES.containsMatchIn(it) }
 }

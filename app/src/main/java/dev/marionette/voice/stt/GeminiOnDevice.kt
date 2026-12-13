@@ -15,6 +15,7 @@ import com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse
 import com.google.mlkit.genai.speechrecognition.speechRecognizerOptions
 import com.google.mlkit.genai.speechrecognition.speechRecognizerRequest
 import dev.marionette.core.Logger
+import dev.marionette.voice.CommandRecorder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -148,12 +149,15 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
     override suspend fun start(language: String, extraLanguages: List<String>, onPartial: (String) -> Unit): SttSession =
         Session(GeminiOnDevice.recognizer(language), onPartial, cacheDir)
 
-    private class Stream(val out: OutputStream, val source: AudioSource, val after: Stream?) {
+    private class Stream(val from: Int, val out: OutputStream, val source: AudioSource, val after: Stream?) {
         val blocks = Channel<ByteArray>(Channel.UNLIMITED)
         val done = CompletableDeferred<Unit>()
+        val finals = StringBuilder()
         @Volatile var failed = false
+        @Volatile var superseded = false
         @Volatile var partial = ""
         @Volatile var partials = 0
+        @Volatile var queuedUntil = from
     }
 
     private class Session(
@@ -164,33 +168,35 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
         private val started = System.currentTimeMillis()
         private val audio = ByteArrayOutputStream()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        private val finals = StringBuilder()
         @Volatile private var error: Throwable? = null
         @Volatile private var closed = false
         @Volatile private var stream: Stream? = null
+        @Volatile private var failedStream: Stream? = null
         @Volatile private var cancelled = false
+        @Volatile private var lostAudio = false
         private val streams = ArrayList<Stream>()
         private var closeOffset = 0
         private var reopens = 0
         private var attempts = 0
-        private var loudChunks = 0
         private val bytes = ByteArray(AUDIO_CHUNK_BYTES)
         private val block = ByteArrayOutputStream()
 
-        private fun text(): String = synchronized(finals) { listOf(finals.toString(), stream?.partial.orEmpty()).filter { it.isNotBlank() }.joinToString(" ") }
+        private fun text(): String = synchronized(streams) {
+            streams.filter { !it.superseded }.flatMap { listOf(it.finals.toString(), it.partial) }.filter { it.isNotBlank() }.joinToString(" ")
+        }
 
-        private fun begin(from: Int? = null) {
+        private fun begin(from: Int) {
             val pipe = ParcelFileDescriptor.createPipe()
             val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
-            val previous = stream ?: streams.lastOrNull()
-            val current = Stream(ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]), AudioSource.fromPfd(pipe[0], AudioSource.Mode.STREAMING, format), previous)
+            val previous = stream ?: synchronized(streams) { streams.lastOrNull() }
+            val preroll = synchronized(audio) { audio.toByteArray().let { it.copyOfRange(from.coerceIn(0, it.size), it.size) } }
+            val current = Stream(from, ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]), AudioSource.fromPfd(pipe[0], AudioSource.Mode.STREAMING, format), previous)
+            current.queuedUntil = from + preroll.size
             stream = current
             synchronized(streams) { streams += current }
             block.reset()
-            val preroll = synchronized(audio) { audio.toByteArray().let { it.copyOfRange(from?.coerceIn(0, it.size) ?: maxOf(0, it.size - PREROLL_BYTES), it.size) } }
             current.blocks.trySend(preroll)
-            val at = System.currentTimeMillis() - started
-            Logger.i("Gemini on device stream ${streams.size} starts at $at ms${if (from != null) " (resumed)" else ""}")
+            Logger.i("Gemini on device stream ${streams.size} starts at ${System.currentTimeMillis() - started} ms from ${from * 1000L / (SAMPLE_RATE * 2)} ms of audio")
             scope.launch {
                 try {
                     for (chunk in current.blocks) {
@@ -204,9 +210,11 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
                 }
             }
             scope.launch {
+                var first = 0L
                 try {
                     current.after?.let { withTimeoutOrNull(PREVIOUS_WAIT_MILLIS) { it.done.await() } }
                     recognizer.startRecognition(speechRecognizerRequest { audioSource = current.source }).collect { response ->
+                        if (first == 0L) first = System.currentTimeMillis() - started
                         when (response) {
                             is SpeechRecognizerResponse.PartialTextResponse -> {
                                 current.partials++
@@ -214,8 +222,8 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
                                 onPartial(text())
                             }
                             is SpeechRecognizerResponse.FinalTextResponse -> {
-                                synchronized(finals) {
-                                    if (response.text.isNotBlank()) finals.append(if (finals.isEmpty()) "" else " ").append(response.text.trim())
+                                synchronized(streams) {
+                                    if (response.text.isNotBlank()) current.finals.append(if (current.finals.isEmpty()) "" else " ").append(response.text.trim())
                                     current.partial = ""
                                 }
                                 onPartial(text())
@@ -232,13 +240,14 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
                     if (e !is kotlinx.coroutines.CancellationException) error = e
                     current.failed = true
                 } finally {
-                    Logger.i("Gemini on device stream ended: ${current.partials} partials, failed=${current.failed}")
+                    Logger.i("Gemini on device stream ended: first response at $first ms, ${current.partials} partials, failed=${current.failed}")
+                    CommandRecorder.note("gemini_stream", "from ${current.from * 1000L / (SAMPLE_RATE * 2)} ms, first response $first ms, ${current.partials} partials, failed ${current.failed}")
                     current.done.complete(Unit)
                     current.blocks.close()
                     runCatching { current.source.close() }
                     if (stream === current && current.failed) {
+                        failedStream = current
                         stream = null
-                        loudChunks = 0
                     }
                 }
             }
@@ -246,46 +255,53 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
 
         override fun accept(pcm: ShortArray, count: Int) {
             val size = minOf(count * 2, bytes.size)
-            var sum = 0.0
             for (i in 0 until size / 2) {
                 val s = pcm[i].toInt()
-                sum += (s / 32768.0) * (s / 32768.0)
                 bytes[2 * i] = s.toByte()
                 bytes[2 * i + 1] = (s shr 8).toByte()
             }
             synchronized(audio) { audio.write(bytes, 0, size) }
-            val loud = size > 0 && System.currentTimeMillis() - started >= BEEP_IGNORE_MILLIS && kotlin.math.sqrt(sum / (size / 2)) >= SPEECH_RMS
-            if (closed) {
-                if (cancelled || reopens >= MAX_REOPENS) return
-                loudChunks = if (loud) loudChunks + 1 else 0
-                if (loudChunks >= SPEECH_CHUNKS) {
-                    reopens++
-                    loudChunks = 0
-                    closed = false
-                    begin(from = closeOffset)
-                }
-                return
-            }
-            val current = stream
-            if (current == null) {
-                loudChunks = if (loud) loudChunks + 1 else 0
-                if (loudChunks >= SPEECH_CHUNKS && attempts < MAX_ATTEMPTS) {
-                    attempts++
-                    begin()
-                }
-                return
-            }
+            if (closed) return
+            val current = stream ?: return
             if (current.failed || current.done.isCompleted) return
             block.write(bytes, 0, size)
             if (block.size() < BLOCK_BYTES) return
             current.blocks.trySend(block.toByteArray())
+            current.queuedUntil += block.size()
             block.reset()
+        }
+
+        override fun speech() {
+            if (cancelled) return
+            if (closed) {
+                if (reopens >= MAX_REOPENS) return run { lostAudio = true }
+                reopens++
+                closed = false
+                begin(closeOffset)
+                return
+            }
+            val current = stream
+            when {
+                current == null -> {
+                    if (attempts >= MAX_ATTEMPTS) return run { lostAudio = true }
+                    attempts++
+                    val failed = failedStream
+                    failed?.superseded = true
+                    begin(failed?.from ?: 0)
+                }
+                current.done.isCompleted && !current.failed -> {
+                    if (reopens >= MAX_REOPENS) return run { lostAudio = true }
+                    reopens++
+                    val empty = current.partials == 0 && synchronized(streams) { current.finals.isEmpty() }
+                    if (empty) current.superseded = true
+                    begin(if (empty) current.from else current.queuedUntil)
+                }
+            }
         }
 
         private fun closeInput() {
             if (closed) return
             closed = true
-            loudChunks = 0
             closeOffset = synchronized(audio) { audio.size() }
             stream?.let { current ->
                 if (block.size() > 0) current.blocks.trySend(block.toByteArray())
@@ -306,11 +322,15 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
             cancelled = true
             scope.cancel()
             val streamed = text()
-            Logger.i("Gemini on device streamed ${streamed.length} chars from ${audio.size()} bytes in ${streams.size} streams")
-            if (streamed.isNotBlank()) return streamed
+            val gap = lostAudio || failedStream?.superseded == false || synchronized(streams) { streams.any { !it.superseded && it.partials == 0 && it.finals.isEmpty() } }
+            Logger.i("Gemini on device streamed ${streamed.length} chars from ${audio.size()} bytes in ${streams.size} streams, gap=$gap")
+            CommandRecorder.note("gemini_streamed", "${streamed.length} chars, ${streams.size} streams, gap $gap")
+            if (streamed.isNotBlank() && !gap) return streamed
             val whole = oneShot()
             Logger.i("Gemini on device one-shot gave ${whole.length} chars")
+            CommandRecorder.note("gemini_one_shot", whole)
             if (whole.isNotBlank()) return whole
+            if (streamed.isNotBlank()) return streamed
             error?.let { throw SttException(it.message ?: "On-device recognition failed") }
             return ""
         }
@@ -369,10 +389,6 @@ class MlKitSpeechToText(private val cacheDir: File) : SpeechToText {
             const val ONE_SHOT_TIMEOUT_MILLIS = 8_000L
             const val BLOCK_BYTES = 3_200
             const val SETTLE_MILLIS = 400L
-            const val PREROLL_BYTES = 25_600
-            const val BEEP_IGNORE_MILLIS = 700L
-            const val SPEECH_RMS = 0.02
-            const val SPEECH_CHUNKS = 2
             const val MAX_ATTEMPTS = 2
             const val MAX_REOPENS = 6
             const val PREVIOUS_WAIT_MILLIS = 2_000L

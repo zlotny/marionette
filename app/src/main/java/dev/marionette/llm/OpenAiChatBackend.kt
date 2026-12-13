@@ -34,6 +34,7 @@ class OpenAiChatBackend(
     private val sessionUser: String? = null,
     private val reasoning: Reasoning? = null,
     private val modelHeader: String? = null,
+    private val emptyParameters: Boolean = false,
     private val client: OkHttpClient = Http.agent,
 ) : LlmBackend {
 
@@ -57,14 +58,22 @@ class OpenAiChatBackend(
             val accumulator = Accumulator()
             val contentType = response.header("Content-Type").orEmpty()
             if (contentType.contains("event-stream")) {
+                var finished = false
                 response.body.source().forEachSseEvent { event ->
-                    if (event.data == "[DONE]") return@forEachSseEvent
+                    if (event.data == "[DONE]") {
+                        finished = true
+                        return@forEachSseEvent
+                    }
                     val chunk = parseObject(event.data)
                     chunk["error"].obj()?.let { throw LlmException(null, it.string("message") ?: event.data) }
                     accumulator.chunk(chunk, onText)
                 }
+                if (!finished && !accumulator.finished) throw StreamCut()
             } else {
-                accumulator.full(parseObject(response.body.string()), onText)
+                val raw = response.body.string()
+                val json = parseObject(raw)
+                if (json.isEmpty()) throw LlmException(response.code, "Unexpected response (${contentType.ifBlank { "no content type" }}): ${raw.trim().take(UNEXPECTED_CHARS)}")
+                accumulator.full(json, onText)
             }
             accumulator.reply()
         }
@@ -160,7 +169,7 @@ class OpenAiChatBackend(
                         putJsonObject("function") {
                             put("name", tool.name)
                             put("description", tool.description)
-                            if (tool.parameters["properties"]?.let { it as? kotlinx.serialization.json.JsonObject }?.isNotEmpty() == true) put("parameters", tool.parameters)
+                            if (emptyParameters || tool.parameters["properties"]?.let { it as? kotlinx.serialization.json.JsonObject }?.isNotEmpty() == true) put("parameters", tool.parameters)
                         }
                     }
                 }
@@ -198,6 +207,7 @@ class OpenAiChatBackend(
         private val calls = sortedMapOf<Int, PartialCall>()
         private var usage: Usage? = null
         private var stopReason: String? = null
+        val finished get() = stopReason != null
 
         fun chunk(chunk: JsonObject, onText: (String) -> Unit) {
             readUsage(chunk)
@@ -258,6 +268,7 @@ class OpenAiChatBackend(
     companion object {
         const val MODEL_HEADER = "x-openclaw-model"
         private const val MAX_IMAGES = 2
+        private const val UNEXPECTED_CHARS = 120
     }
 }
 

@@ -50,6 +50,7 @@ class AnthropicBackend(
             onAccepted()
             val accumulator = Accumulator()
             response.body.source().forEachSseEvent { event -> accumulator.event(parseObject(event.data), onText) }
+            if (!accumulator.finished) throw StreamCut()
             accumulator.reply()
         }
     }
@@ -205,6 +206,8 @@ class AnthropicBackend(
         private var input = 0
         private var output = 0
         private var stopReason: String? = null
+        var finished = false
+            private set
 
         fun event(json: JsonObject, onText: (String) -> Unit) {
             when (json.string("type")) {
@@ -233,6 +236,7 @@ class AnthropicBackend(
                     json["delta"].obj()?.string("stop_reason")?.let { stopReason = it }
                     json["usage"].obj()?.let { output = it.int("output_tokens") ?: output }
                 }
+                "message_stop" -> finished = true
                 "error" -> throw LlmException(null, json["error"].obj()?.string("message") ?: json.toString())
             }
         }
