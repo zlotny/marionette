@@ -36,7 +36,7 @@ class AudioRoutingTest {
         assertEquals(budsOut, route.output)
         assertEquals(mic, route.wakeInput)
         assertEquals(budsMic, route.requestInput)
-        assertEquals(AudioAttributes.USAGE_ASSISTANT, route.speechUsage)
+        assertEquals(AudioAttributes.USAGE_MEDIA, route.speechUsage)
     }
 
     @Test
@@ -99,8 +99,10 @@ class AudioRoutingTest {
         val ports = phone + budsOut
         val known = AudioRouting.seen(ports, car = false).map { it.copy(volume = -50) }
         val route = AudioRouting.route(known, ports, car = false)
-        assertEquals(1.41f, route.speechGain(phoneVolume = 100), 0.01f)
+        assertEquals(0.5f, route.speechGain(phoneVolume = 100), 0.01f)
         assertEquals(1.0f, route.cueGain(phoneVolume = 100, earconVolume = 100), 0.01f)
+        val carRoute = AudioRouting.route(AudioRouting.seen(phone, car = true), phone, car = true)
+        assertEquals(1f, carRoute.speechGain(phoneVolume = 0), 0.01f)
     }
 
     @Test
@@ -140,5 +142,24 @@ class AudioRoutingTest {
         val known = listOf(KnownAudioDevice("bt:AA:BB", AudioKind.BLUETOOTH, "Buds", hasMic = true))
         val merged = AudioRouting.merge(known, AudioRouting.seen(phone + budsOut, car = false))
         assertTrue(merged.single().hasMic)
+    }
+
+    @Test
+    fun statesExplainWhyConnectedDevicesAreNotInUse() {
+        val carCall = listOf(budsSco, budsMic)
+        val auto = AudioRouting.seen(phone, car = true)
+        val link = AudioRouting.seen(phone + carCall, car = false)
+        val wired = KnownAudioDevice("wired", AudioKind.WIRED, "Jack", hasMic = false, enabled = false)
+        val states = AudioRouting.states(link + auto + wired, phone + carCall, car = true)
+        assertEquals(DeviceState.CALLS_ONLY, states["bt:AA:BB"])
+        assertEquals(DeviceState.IN_USE, states[AudioRoute.ANDROID_AUTO_ID])
+        assertEquals(DeviceState.NOT_CONNECTED, states["wired"])
+        val below = AudioRouting.states(auto + link, phone + carCall, car = true)
+        assertEquals(DeviceState.IN_USE, below[AudioRoute.ANDROID_AUTO_ID])
+        assertEquals(DeviceState.CALLS_ONLY, below["bt:AA:BB"])
+        val ports = phone + buds
+        val budsDevice = AudioRouting.seen(ports, car = false)
+        assertEquals(DeviceState.BELOW, AudioRouting.states(auto + budsDevice, ports, car = true)["bt:AA:BB"])
+        assertEquals(DeviceState.IGNORED, AudioRouting.states(budsDevice.map { it.copy(enabled = false) }, ports, car = false)["bt:AA:BB"])
     }
 }

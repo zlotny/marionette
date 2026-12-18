@@ -23,6 +23,8 @@
     <string name="home_continue_voice">Seguir por voz</string>
     <string name="voice_silence_buttons">Botones que paran la voz</string>
     <string name="voice_silence_buttons_body">Mientras %1$s habla, una pulsación para la voz. El texto sigue en pantalla.</string>
+    <string name="voice_button_follow_up">Volver a escuchar al parar con un botón</string>
+    <string name="voice_button_follow_up_body">Si está encendido, %1$s espera tu siguiente petición después de parar la voz con un botón. Si está apagado, el botón termina la conversación.</string>
     <string name="voice_silence_power">Botón de encendido</string>
     <string name="voice_silence_volume_up">Subir volumen</string>
     <string name="voice_silence_volume_down">Bajar volumen</string>
@@ -85,6 +87,8 @@
     <string name="notifications_title">Notificaciones</string>
     <string name="notifications_note">Marionette solo te avisa cuando no está en pantalla. Toca una notificación para abrir su chat.</string>
     <string name="notifications_group_when">Avisarme cuando</string>
+    <string name="speak_updates">Tu agente acaba una tarea en segundo plano</string>
+    <string name="speak_updates_body">El móvil dice el resultado en voz alta por el audio activo y luego escucha tu respuesta. En horas de silencio o con No molestar solo avisa con una notificación.</string>
     <string name="notify_replies">Un chat escrito recibe respuesta</string>
     <string name="notify_replies_body">La respuesta final de un mensaje que escribiste.</string>
     <string name="notify_voice_replies">Una respuesta de voz no se leyó</string>

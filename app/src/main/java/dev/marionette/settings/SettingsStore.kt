@@ -77,6 +77,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val silenceMillis = intPreferencesKey("silence_millis")
         val levelVoice = booleanPreferencesKey("level_voice")
         val labsAudio = booleanPreferencesKey("labs_audio")
+        val reduceNoise = booleanPreferencesKey("reduce_noise")
+        val buttonFollowUp = booleanPreferencesKey("button_follow_up")
         val labsCommands = booleanPreferencesKey("labs_commands")
         val labsLogs = booleanPreferencesKey("labs_logs")
         val followUpSeconds = intPreferencesKey("follow_up_seconds")
@@ -95,6 +97,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val modelInHeader = booleanPreferencesKey("model_in_header")
         val collapsedChatSections = stringSetPreferencesKey("collapsed_chat_sections")
         val notifyReplies = booleanPreferencesKey("notify_replies")
+        val speakUpdates = booleanPreferencesKey("speak_updates")
         val hapticTouch = booleanPreferencesKey("haptic_touch")
         val hapticMessages = booleanPreferencesKey("haptic_messages")
         val hapticVoice = booleanPreferencesKey("haptic_voice")
@@ -181,6 +184,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             silenceMillis = p[Keys.silenceMillis] ?: defaults.silenceMillis,
             levelVoice = p[Keys.levelVoice] ?: defaults.levelVoice,
             labsAudio = p[Keys.labsAudio] ?: defaults.labsAudio,
+            reduceNoise = p[Keys.reduceNoise] ?: defaults.reduceNoise,
+            buttonFollowUp = p[Keys.buttonFollowUp] ?: defaults.buttonFollowUp,
             labsCommands = p[Keys.labsCommands] ?: defaults.labsCommands,
             labsLogs = p[Keys.labsLogs] ?: defaults.labsLogs,
             followUpSeconds = p[Keys.followUpSeconds] ?: defaults.followUpSeconds,
@@ -202,6 +207,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             modelInHeader = p[Keys.modelInHeader] ?: defaults.modelInHeader,
             collapsedChatSections = p[Keys.collapsedChatSections] ?: defaults.collapsedChatSections,
             notifyReplies = p[Keys.notifyReplies] ?: defaults.notifyReplies,
+            speakUpdates = p[Keys.speakUpdates] ?: defaults.speakUpdates,
             hapticTouch = p[Keys.hapticTouch] ?: defaults.hapticTouch,
             hapticMessages = p[Keys.hapticMessages] ?: defaults.hapticMessages,
             hapticVoice = p[Keys.hapticVoice] ?: defaults.hapticVoice,
@@ -288,6 +294,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[Keys.silenceMillis] = s.silenceMillis
         p[Keys.levelVoice] = s.levelVoice
         p[Keys.labsAudio] = s.labsAudio
+        p[Keys.reduceNoise] = s.reduceNoise
+        p[Keys.buttonFollowUp] = s.buttonFollowUp
         p[Keys.labsCommands] = s.labsCommands
         p[Keys.labsLogs] = s.labsLogs
         p[Keys.followUpSeconds] = s.followUpSeconds
@@ -306,6 +314,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[Keys.modelInHeader] = s.modelInHeader
         p[Keys.collapsedChatSections] = s.collapsedChatSections
         p[Keys.notifyReplies] = s.notifyReplies
+        p[Keys.speakUpdates] = s.speakUpdates
         p[Keys.hapticTouch] = s.hapticTouch
         p[Keys.hapticMessages] = s.hapticMessages
         p[Keys.hapticVoice] = s.hapticVoice

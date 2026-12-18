@@ -34,7 +34,7 @@ class ToolRegistry(val tools: List<Tool>) {
 
     suspend fun execute(name: String, args: JsonObject, ctx: ToolContext): JsonObject {
         val tool = byName[name] ?: return ToolResults.error("unknown_tool", "No tool named $name.")
-        return guarded(name, tool.readOnly, { it }) { tool.execute(args, ctx) }
+        return guarded(name, tool.readOnly, { it }) { if (tool.readOnly) tool.execute(args, ctx) else ctx.playback.act { tool.execute(args, ctx) } }
     }
 
     private suspend fun <T> guarded(name: String, readOnly: Boolean, failed: (JsonObject) -> T, block: suspend () -> T): T = try {

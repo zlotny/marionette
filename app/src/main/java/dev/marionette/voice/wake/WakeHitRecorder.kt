@@ -64,7 +64,8 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
 
     @Synchronized
     private fun save(kind: String, hit: Detection, at: Long) {
-        val dir = dir ?: return
+        val dirs = listOfNotNull(dir, if (Labs.logs && !BuildConfig.DEBUG) File(Labs.root, "wake-hits") else null)
+        if (dirs.isEmpty()) return
         val pcm = ShortArray(filled) { ring[(end - filled + it + ring.size) % ring.size] }
         val name = "${STAMP.format(Instant.ofEpochMilli(at))}_${kind}_s${"%.3f".format(Locale.ROOT, hit.score)}_v${hit.wakeVotes}.wav"
         if (Labs.logs) Logger.i("Wake recording $name")
@@ -72,9 +73,12 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
             runCatching {
                 val bytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 pcm.forEach { bytes.putShort(it) }
-                dir.mkdirs()
-                File(dir, name).writeBytes(OpenAiSpeechToText.wav(bytes.array()))
-                prune(dir, kind)
+                val wav = OpenAiSpeechToText.wav(bytes.array())
+                dirs.forEach { dir ->
+                    dir.mkdirs()
+                    File(dir, name).writeBytes(wav)
+                    prune(dir, kind)
+                }
             }.onFailure { Logger.w("Wake recording not saved", it) }
         }
     }

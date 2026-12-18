@@ -77,7 +77,7 @@ object SettingsIndex {
         add(SettingsEntry(R.string.wake_test_live, SettingsNavigation.WakeSensitivity, Icons.Rounded.RecordVoiceOver, listOf(voice, R.string.settings_wake, R.string.wake_sensitivity)))
         add(SettingsEntry(R.string.stop_add, SettingsNavigation.StopPhrases, Icons.Rounded.PanTool, listOf(voice, R.string.settings_stop_phrases)))
         addAll(under(Icons.Rounded.Translate, SettingsNavigation.Recognition, voice, R.string.voice_group_recognition, titles = listOf(
-            R.string.voice_engine, R.string.voice_parakeet_model, R.string.voice_languages, R.string.voice_cleanup, R.string.voice_level,
+            R.string.voice_engine, R.string.voice_parakeet_model, R.string.voice_languages, R.string.voice_cleanup, R.string.voice_level, R.string.voice_noise,
         )))
         addAll(under(Icons.Rounded.GraphicEq, SettingsNavigation.Speech, voice, R.string.voice_group_speech, titles = listOf(
             R.string.voice_speech_engine, R.string.voice_voice, R.string.voice_rate,
@@ -85,7 +85,7 @@ object SettingsIndex {
         add(SettingsEntry(R.string.audio_devices_phone, SettingsNavigation.AudioDevices, Icons.Rounded.Headphones, listOf(voice, R.string.audio_devices_title)))
         addAll(under(Icons.Rounded.Forum, SettingsNavigation.Conversation, voice, R.string.voice_group_conversation, titles = listOf(
             R.string.voice_silence, R.string.voice_follow_up, R.string.voice_spoken_replies, R.string.voice_earcons, R.string.voice_warm_up,
-            R.string.voice_silence_buttons, R.string.settings_enter_sends, R.string.settings_hide_keyboard, R.string.voice_earcons_volume,
+            R.string.voice_silence_buttons, R.string.voice_button_follow_up, R.string.settings_enter_sends, R.string.settings_hide_keyboard, R.string.voice_earcons_volume,
         )))
         add(SettingsEntry(R.string.voice_hold_title, SettingsNavigation.HoldPhrases, Icons.Rounded.Forum, listOf(voice, R.string.voice_group_conversation)))
         addAll(under(Icons.Rounded.Forum, SettingsNavigation.HoldPhrases, voice, R.string.voice_group_conversation, R.string.voice_hold_title, titles = listOf(
@@ -105,7 +105,7 @@ object SettingsIndex {
             R.string.haptics_group, R.string.haptics_touch, R.string.haptics_messages, R.string.haptics_voice,
         )))
         addAll(under(Icons.Rounded.Notifications, SettingsNavigation.Notifications, app, R.string.notifications_title, titles = listOf(
-            R.string.notify_replies, R.string.notify_voice_replies, R.string.notify_questions, R.string.notify_attention,
+            R.string.speak_updates, R.string.notify_replies, R.string.notify_voice_replies, R.string.notify_questions, R.string.notify_attention,
             R.string.notify_errors, R.string.notify_preview, R.string.notifications_system,
         )))
         addAll(under(Icons.Rounded.Info, SettingsNavigation.About, app, R.string.settings_about, titles = listOf(

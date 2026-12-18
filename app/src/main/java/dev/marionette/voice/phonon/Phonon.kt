@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Locale
 import java.util.concurrent.Executors
 
 data class PhononVoiceInfo(val name: String, val language: String, val description: String)
@@ -68,17 +69,29 @@ object Phonon {
 
     fun delete() {
         release()
+        cached = null
         model.delete()
     }
 
+    @Volatile private var cached: Pair<File, List<PhononVoiceInfo>>? = null
+
     fun catalog(): List<PhononVoiceInfo> {
         val folder = model.dir?.takeIf { installed() } ?: return emptyList()
+        val file = File(folder, "$VOICES/$CATALOG")
+        cached?.takeIf { it.first == file }?.let { return it.second }
         val present = File(folder, VOICES).list().orEmpty().map { it.removeSuffix(".safetensors") }.toSet()
-        return File(folder, "$VOICES/$CATALOG").readLines()
+        return file.readLines()
             .mapNotNull { line -> line.split('\t').takeIf { it.size >= 2 && it[0] in present }?.let { PhononVoiceInfo(it[0], it[1], it.getOrElse(2) { "" }) } }
+            .also { cached = file to it }
     }
 
-    fun language(tag: String): String = tag.substringBefore('-').lowercase().takeIf { it in LANGUAGES } ?: FALLBACK_LANGUAGE
+    fun code(tag: String): String = tag.ifBlank { Locale.getDefault().toLanguageTag() }.substringBefore('-').lowercase()
+
+    fun supports(tag: String): Boolean = code(tag) in LANGUAGES
+
+    fun language(tag: String): String = code(tag).takeIf { it in LANGUAGES } ?: FALLBACK_LANGUAGE
+
+    fun voiceLanguage(name: String): String? = name.takeIf { it.isNotEmpty() }?.let { wanted -> catalog().firstOrNull { it.name == wanted }?.language }
 
     fun preload() {
         if (installed()) scope.launch { runCatching { engine() }.onFailure { Logger.w("Phonon load failed", it) } }
@@ -93,11 +106,10 @@ object Phonon {
         }
     }
 
-    suspend fun stream(text: String, languageTag: String, voiceName: String, target: SpeechStream) = withContext(thread) {
+    suspend fun stream(text: String, lang: String, voiceName: String, target: SpeechStream) = withContext(thread) {
         val job = currentCoroutineContext()[Job]
         try {
             val engine = engine()
-            val lang = language(languageTag)
             if (lang != language) {
                 engine.setLanguage(lang)
                 language = lang

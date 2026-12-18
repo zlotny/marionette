@@ -180,7 +180,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                 val result = runCatching {
                     when (cloud) {
                         is CloudVoice -> CloudSpeech.stream(cloud, chunk, stream)
-                        is PhononVoice -> Phonon.stream(chunk, language, cloud.voiceFor(language), stream)
+                        is PhononVoice -> cloud.resolve(language).let { (lang, name) -> Phonon.stream(chunk, lang, name, stream) }
                     }
                 }
                 if (result.isFailure) {

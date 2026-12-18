@@ -33,13 +33,20 @@ sealed interface SpeechSource {
     }
 }
 
-data class PhononVoice(val voices: Map<String, String>, val fallback: String) : SpeechSource {
-    fun voiceFor(language: String): String = voices[Phonon.language(language)] ?: fallback
+data class PhononVoice(val voices: Map<String, String>, val main: String) : SpeechSource {
+    fun resolve(language: String): Pair<String, String> {
+        val code = Phonon.code(language)
+        voices[code]?.takeIf { it.isNotEmpty() && it != SAME_AS_MAIN }?.let { name -> return (Phonon.voiceLanguage(name) ?: Phonon.language(code)) to name }
+        if (Phonon.supports(code)) return code to ""
+        return if (code != Phonon.code(main)) resolve(main) else Phonon.language(code) to ""
+    }
 
     companion object {
+        const val SAME_AS_MAIN = "="
+
         fun from(s: AppSettings): PhononVoice? {
             if (!Phonon.installed()) return null
-            return PhononVoice(s.phononVoices, s.phononVoices[Phonon.language(s.language)].orEmpty())
+            return PhononVoice(s.phononVoices, s.language)
         }
     }
 }

@@ -3,6 +3,7 @@ package dev.marionette.voice
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import dev.marionette.audio.AudioRoute
+import dev.marionette.audio.Port
 import dev.marionette.core.Logger
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -21,25 +22,24 @@ enum class Earcon(val notes: List<Pair<Double, Int>>, val gain: Double = 0.32, v
     WAITING(listOf(349.23 to 260, 349.23 to 260), gain = 0.07, attackMillis = 90.0),
     DONE(listOf(987.77 to 110, 659.25 to 220), gain = 0.6),
     ERROR(listOf(392.0 to 160, 311.13 to 280), gain = 0.6),
+    NOTICE(listOf(783.99 to 120, 1046.5 to 120, 1318.51 to 260), gain = 0.6),
 }
 
 object Earcons {
     private const val RATE = CueChannel.RATE
-    private const val WIRELESS_GAIN = 2.5
-    private const val WIRELESS_MAX_GAIN = 0.75
     private const val DECAY = 4.0
-    private const val WIRELESS_DECAY = 1.5
-    private val cache = mutableMapOf<Pair<Earcon, Boolean>, ShortArray>()
+    private val cache = mutableMapOf<Earcon, ShortArray>()
 
     suspend fun play(earcon: Earcon, route: AudioRoute = AudioRoute.PHONE, device: AudioDeviceInfo? = null, gain: Float = 1f) = withContext(Dispatchers.IO) {
         Logger.ux("earcon", earcon)
-        val tone = applyGain(synchronized(cache) { cache.getOrPut(earcon to route.wirelessOutput) { synthesize(earcon, route.wirelessOutput) } }, gain)
+        val comm = device?.type in Port.COMMUNICATION_TYPES
+        val tone = applyGain(synchronized(cache) { cache.getOrPut(earcon) { synthesize(earcon) } }, gain)
         val lead = latencyMillis(route, device)
         val pcm = if (lead > 0) ShortArray(RATE * lead / 1000) + tone else tone
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(route.toneUsage)
+                    .setUsage(if (comm) AudioAttributes.USAGE_VOICE_COMMUNICATION else route.toneUsage)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build(),
             )
@@ -65,6 +65,7 @@ object Earcons {
         latencyMillis(route, device) + earcon.notes.sumOf { it.second }.toLong() + TAIL_MILLIS
 
     fun latencyMillis(route: AudioRoute, device: AudioDeviceInfo?): Int = when {
+        device?.type in Port.COMMUNICATION_TYPES -> 0
         route.carSpeaker -> CAR_LEAD_MILLIS
         device?.type in AudioRoute.WIRELESS_OUTPUTS -> WIRELESS_LEAD_MILLIS
         device == null && route.device?.deviceSpeaker == true -> WIRELESS_LEAD_MILLIS
@@ -75,17 +76,15 @@ object Earcons {
     private const val CAR_LEAD_MILLIS = 450
     private const val WIRELESS_LEAD_MILLIS = 300
 
-    fun synthesize(earcon: Earcon, wireless: Boolean): ShortArray {
+    fun synthesize(earcon: Earcon): ShortArray {
         val out = ArrayList<Short>()
-        val gain = if (wireless) minOf(earcon.gain * WIRELESS_GAIN, WIRELESS_MAX_GAIN) else earcon.gain
-        val decay = if (wireless) WIRELESS_DECAY else DECAY
         earcon.notes.forEach { (frequency, millis) ->
             val n = RATE * millis / 1000
             for (i in 0 until n) {
                 val t = i.toDouble() / RATE
                 val attack = (i / (RATE * earcon.attackMillis / 1000)).coerceAtMost(1.0)
-                val envelope = attack * exp(-decay * i / n)
-                val sample = gain * envelope * (sin(2 * PI * frequency * t) + 0.25 * sin(4 * PI * frequency * t))
+                val envelope = attack * exp(-DECAY * i / n)
+                val sample = earcon.gain * envelope * (sin(2 * PI * frequency * t) + 0.25 * sin(4 * PI * frequency * t))
                 out += (sample * Short.MAX_VALUE).toInt().toShort()
             }
         }

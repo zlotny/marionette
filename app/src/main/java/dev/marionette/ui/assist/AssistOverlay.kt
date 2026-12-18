@@ -8,7 +8,6 @@ import dev.marionette.ui.OpenTarget
 import dev.marionette.ui.MainActivity
 import dev.marionette.ui.AppRequests
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material3.IconButton
@@ -16,7 +15,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.draggable
@@ -443,11 +441,6 @@ fun AssistOverlay(sinceTurnId: Long, onCancelTurn: () -> Unit, onDismiss: () -> 
                                 if (fromWake) {
                                     IconButton(onClick = withTap { askFalse = true }, enabled = !closing) {
                                         Icon(Icons.Rounded.Flag, stringResource(R.string.overlay_false_wake))
-                                    }
-                                }
-                                AnimatedVisibility(reply.isNotBlank() && tools.isNotEmpty(), enter = fadeIn() + scaleIn(initialScale = 0.8f), exit = fadeOut() + scaleOut(targetScale = 0.8f)) {
-                                    FilledTonalIconButton(onClick = withTap { openApp(OpenTarget.ACTIVITY) }, enabled = !closing, shapes = IconButtonDefaults.shapes()) {
-                                        Icon(Icons.Rounded.History, pluralStringResource(R.plurals.overlay_actions, tools.size, tools.size))
                                     }
                                 }
                                 Spacer(Modifier.weight(1f))

@@ -12,7 +12,7 @@ enum class VoicePhase { OFF, PAUSED, WAITING, LISTENING, TRANSCRIBING, THINKING,
 
 val VoicePhase.idle: Boolean get() = this == VoicePhase.OFF || this == VoicePhase.PAUSED || this == VoicePhase.WAITING
 
-enum class TriggerSource { WAKE_WORD, HEADSET, ASSIST, BUTTON, NOTIFICATION }
+enum class TriggerSource { WAKE_WORD, HEADSET, ASSIST, BUTTON, NOTIFICATION, AGENT }
 
 data class VoiceStatus(
     val phase: VoicePhase = VoicePhase.OFF,

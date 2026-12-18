@@ -134,7 +134,6 @@ class MainActivity : ComponentActivity() {
             val target = open?.first ?: return@LaunchedEffect
             if (startOnboarding && !graph.settings.current.onboarded) return@LaunchedEffect
             when (target) {
-                OpenTarget.ACTIVITY -> nav.navigate(ActivityRoute) { launchSingleTop = true }
                 OpenTarget.SCHEDULED -> nav.navigate(ScheduledRoute) { launchSingleTop = true }
                 OpenTarget.CHAT -> nav.popBackStack(HomeRoute, inclusive = false)
                 OpenTarget.KEYBOARD, OpenTarget.ATTACH -> {

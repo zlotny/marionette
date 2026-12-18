@@ -93,6 +93,8 @@ class AudioRoutes(private val context: Context, private val scope: CoroutineScop
 
     fun route(): AudioRoute = AudioRouting.route(_devices.value, ports(), car)
 
+    fun states(): Map<String, DeviceState> = AudioRouting.states(_devices.value, ports(), car)
+
     fun describe(): String? {
         val connected = _connected.value
         val known = _devices.value.filter { it.id in connected }
@@ -140,11 +142,14 @@ class AudioRoutes(private val context: Context, private val scope: CoroutineScop
         return runCatching { audio.getAudioDevicesForAttributes(attributes).any { it.id == output.id } }.getOrDefault(fallback)
     }
 
-    suspend fun openRequestMic(route: AudioRoute): (() -> Unit)? {
+    class RequestMic(val output: AudioDeviceInfo?, val close: () -> Unit)
+
+    suspend fun openRequestMic(route: AudioRoute): RequestMic? {
         val input = route.requestInput?.takeIf { it.needsCommunication } ?: return null
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         val target = audio.availableCommunicationDevices.firstOrNull { it.type in Port.COMMUNICATION_TYPES && it.address == input.address } ?: return null
         startVoiceRecognition(target)?.let { return it }
+        val started = System.currentTimeMillis()
         if (!audio.setCommunicationDevice(target)) {
             Logger.w("Communication device ${target.productName} refused")
             return null
@@ -157,16 +162,17 @@ class AudioRoutes(private val context: Context, private val scope: CoroutineScop
             audio.clearCommunicationDevice()
             throw e
         }
-        Logger.i("Request mic ${target.productName} ready=$ready")
-        return { audio.clearCommunicationDevice() }
+        Logger.i("Request mic ${target.productName} ready=$ready in ${System.currentTimeMillis() - started} ms")
+        return RequestMic(target.takeIf { ready }) { audio.clearCommunicationDevice() }
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private suspend fun startVoiceRecognition(target: AudioDeviceInfo): (() -> Unit)? {
+    private suspend fun startVoiceRecognition(target: AudioDeviceInfo): RequestMic? {
         if (target.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) return null
         if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return null
         val proxy = headset ?: return null
         val device = runCatching { proxy.connectedDevices.firstOrNull { it.address.equals(target.address, ignoreCase = true) } }.getOrNull() ?: return null
+        val started = System.currentTimeMillis()
         if (runCatching { proxy.startVoiceRecognition(device) }.getOrDefault(false) != true) {
             Logger.i("Headset voice recognition refused for ${target.productName}")
             return null
@@ -180,8 +186,8 @@ class AudioRoutes(private val context: Context, private val scope: CoroutineScop
             stop()
             throw e
         }
-        Logger.i("Request mic ${target.productName} voice recognition ready=$ready")
-        return stop
+        Logger.i("Request mic ${target.productName} voice recognition ready=$ready in ${System.currentTimeMillis() - started} ms")
+        return RequestMic(target.takeIf { ready }, stop)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)

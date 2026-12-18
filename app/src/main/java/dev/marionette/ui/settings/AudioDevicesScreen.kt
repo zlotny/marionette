@@ -6,6 +6,9 @@ import dev.marionette.ui.voice.VoiceTestButton
 import dev.marionette.ui.components.SliderRow
 import dev.marionette.audio.VolumeOverride
 import dev.marionette.audio.AudioRoute
+import dev.marionette.audio.DeviceState
+import dev.marionette.audio.Port
+import android.media.AudioDeviceInfo
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
@@ -22,6 +25,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.WarningAmber
+import dev.marionette.ui.theme.Extended
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,16 +53,18 @@ fun AudioDevicesScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val routes = MarionetteApp.graph.audioRoutes
     val devices by routes.devices.collectAsStateWithLifecycle()
     val connected by routes.connected.collectAsStateWithLifecycle()
+    val route = remember(devices, connected) { routes.route() }
+    val states = remember(devices, connected) { routes.states() }
     SettingsScaffold(title = stringResource(R.string.audio_devices_title), onBack = onBack) {
-        item { SettingsNote(stringResource(R.string.audio_devices_intro)) }
+        item { NowGroup(route) }
         item {
-            SettingsGroup(null) {
+            SettingsGroup(stringResource(R.string.audio_devices_order)) {
                 devices.forEachIndexed { position, device ->
                     item { i, n ->
                         SettingsRow(
                             i, n,
                             headline = deviceName(device),
-                            supporting = summary(device, device.id in connected, device.id == routes.route().device?.id),
+                            supporting = summary(device, states[device.id] ?: DeviceState.NOT_CONNECTED, route.device),
                             leading = { SettingsIcon(icon(device.kind)) },
                             trailing = {
                                 Row {
@@ -77,16 +84,73 @@ fun AudioDevicesScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     SettingsRow(
                         i, n,
                         headline = stringResource(R.string.audio_devices_phone),
-                        supporting = stringResource(R.string.audio_devices_phone_body) + if (settings.phoneVolume != 0) " · ${VolumeOverride.label(settings.phoneVolume)}" else "",
+                        supporting = stringResource(if (route.device == null) R.string.audio_devices_phone_in_use else R.string.audio_devices_phone_body) +
+                            if (settings.phoneVolume != 0) " · ${VolumeOverride.label(settings.phoneVolume)}" else "",
                         leading = { SettingsIcon(Icons.Rounded.PhoneAndroid) },
                         onClick = { onOpen(AudioRoute.PHONE_ID) },
                     )
                 }
             }
         }
+        item { SettingsNote(stringResource(R.string.audio_devices_intro)) }
         if (devices.isEmpty()) item { SettingsNote(stringResource(R.string.audio_devices_empty)) }
     }
 }
+
+@Composable
+private fun NowGroup(route: AudioRoute) {
+    val device = route.device
+    val name = device?.let { deviceName(it) } ?: stringResource(R.string.audio_devices_phone)
+    val wake = micName(route.wakeInput, device)
+    val request = micName(route.requestInput, device)
+    val speaker = when {
+        route.carSpeaker -> stringResource(R.string.audio_device_speaker_car)
+        route.output == null || route.output.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> stringResource(R.string.audio_device_speaker_phone)
+        else -> name
+    }
+    SettingsGroup(stringResource(R.string.audio_devices_now)) {
+        item { i, n ->
+            SettingsRow(
+                i, n,
+                headline = name,
+                supporting = stringResource(if (device == null) R.string.audio_devices_now_phone else R.string.audio_devices_now_device),
+                leading = { SettingsIcon(device?.let { icon(it.kind) } ?: Icons.Rounded.PhoneAndroid) },
+            )
+        }
+        item { i, n ->
+            val splitMic = wake != request
+            val carMic = route.carSpeaker
+            val warn = splitMic || carMic
+            SettingsRow(
+                i, n,
+                headline = stringResource(R.string.audio_devices_now_listens, request),
+                supporting = when {
+                    splitMic -> stringResource(R.string.audio_devices_now_wake, wake)
+                    carMic -> stringResource(R.string.audio_devices_now_wake_car)
+                    else -> stringResource(R.string.audio_devices_now_listens_body)
+                },
+                supportingColor = if (warn) Extended.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                leading = {
+                    if (warn) SettingsIcon(Icons.Rounded.WarningAmber, Extended.colors.warningContainer, Extended.colors.onWarningContainer)
+                    else SettingsIcon(Icons.Rounded.Mic)
+                },
+            )
+        }
+        item { i, n ->
+            SettingsRow(
+                i, n,
+                headline = stringResource(R.string.audio_devices_now_speaks, speaker),
+                supporting = stringResource(if (route.carSpeaker) R.string.audio_devices_now_speaks_car else R.string.audio_devices_now_speaks_body),
+                leading = { SettingsIcon(Icons.AutoMirrored.Rounded.VolumeUp) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun micName(port: Port?, device: KnownAudioDevice?): String =
+    if (port == null || port.type == AudioDeviceInfo.TYPE_BUILTIN_MIC || device == null) stringResource(R.string.audio_device_mic_phone)
+    else stringResource(R.string.audio_devices_mic_of, deviceName(device))
 
 @Composable
 fun AudioDeviceScreen(id: String, onBack: () -> Unit) {
@@ -178,19 +242,19 @@ fun deviceName(device: KnownAudioDevice): String = when (device.kind) {
 }
 
 @Composable
-private fun summary(device: KnownAudioDevice, connected: Boolean, inUse: Boolean): String {
-    val state = stringResource(
-        when {
-            inUse -> R.string.audio_devices_in_use
-            connected -> R.string.audio_devices_connected
-            else -> R.string.audio_devices_not_connected
-        },
-    )
-    if (!device.enabled) return "$state · ${stringResource(R.string.audio_devices_ignored)}"
+private fun summary(device: KnownAudioDevice, state: DeviceState, active: KnownAudioDevice?): String {
+    val status = when (state) {
+        DeviceState.IN_USE -> stringResource(R.string.audio_devices_in_use)
+        DeviceState.BELOW -> stringResource(R.string.audio_devices_below, active?.let { deviceName(it) } ?: stringResource(R.string.audio_devices_phone))
+        DeviceState.CALLS_ONLY -> stringResource(R.string.audio_devices_calls_only)
+        DeviceState.IGNORED -> stringResource(R.string.audio_devices_ignored)
+        DeviceState.NOT_CONNECTED -> stringResource(R.string.audio_devices_not_connected)
+    }
+    if (!device.enabled) return status
     val mic = stringResource(if (device.usesDeviceMic) R.string.audio_devices_mic_device else R.string.audio_devices_mic_phone)
     val speaker = stringResource(if (device.deviceSpeaker) R.string.audio_devices_speaker_device else R.string.audio_devices_speaker_phone)
     val volume = if (device.volume != 0) " · ${VolumeOverride.label(device.volume)}" else ""
-    return "$state · $mic · $speaker$volume"
+    return "$status\n${stringResource(R.string.audio_devices_choice, mic, speaker)}$volume"
 }
 
 @Composable

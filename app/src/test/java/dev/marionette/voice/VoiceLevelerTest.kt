@@ -81,6 +81,16 @@ class VoiceLevelerTest {
     }
 
     @Test
+    fun loudNoiseNeverLowersSpeech() {
+        val leveler = VoiceLeveler(rate)
+        run(leveler, noise(1f, 0.01f))
+        val input = tone(3f, 0.02f, noise = 0.01f)
+        val out = run(leveler, input)
+        assertEquals(0f, leveler.gainDb, 0.01f)
+        assertEquals(dbfs(input, tail(input, 0.5f)), dbfs(out, tail(out, 0.5f)), 0.5f)
+    }
+
+    @Test
     fun steadyNoiseKeepsUnityGain() {
         val leveler = VoiceLeveler(rate)
         val input = noise(3f, 0.0005f)

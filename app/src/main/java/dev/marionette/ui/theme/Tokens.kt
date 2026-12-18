@@ -28,10 +28,31 @@ val MarionetteShapes = Shapes(
 )
 
 @Immutable
-data class ExtendedColors(val success: Color, val onSuccess: Color, val successContainer: Color)
+data class ExtendedColors(
+    val success: Color,
+    val onSuccess: Color,
+    val successContainer: Color,
+    val warning: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
+)
 
-private val LightExtended = ExtendedColors(Color(0xFF1E7A3C), Color.White, Color(0xFFB7F1C4))
-private val DarkExtended = ExtendedColors(Color(0xFF7FDB98), Color(0xFF00391A), Color(0xFF005228))
+private val LightExtended = ExtendedColors(
+    success = Color(0xFF1E7A3C),
+    onSuccess = Color.White,
+    successContainer = Color(0xFFB7F1C4),
+    warning = Color(0xFFB45309),
+    warningContainer = Color(0xFFFFE7C2),
+    onWarningContainer = Color(0xFF5C2800),
+)
+private val DarkExtended = ExtendedColors(
+    success = Color(0xFF7FDB98),
+    onSuccess = Color(0xFF00391A),
+    successContainer = Color(0xFF005228),
+    warning = Color(0xFFFFB74D),
+    warningContainer = Color(0xFF4A2800),
+    onWarningContainer = Color(0xFFFFDDB3),
+)
 
 val LocalExtendedColors = staticCompositionLocalOf { LightExtended }
 

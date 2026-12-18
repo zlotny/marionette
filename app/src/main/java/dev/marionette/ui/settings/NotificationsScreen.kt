@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Mic
@@ -17,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.marionette.MarionetteApp
 import dev.marionette.R
+import dev.marionette.llm.Provider
 import dev.marionette.ui.components.SettingsGroup
 import dev.marionette.ui.components.SettingsIcon
 import dev.marionette.ui.components.SettingsNote
@@ -32,6 +34,16 @@ fun NotificationsScreen(onBack: () -> Unit) {
         item { SettingsNote(stringResource(R.string.notifications_note)) }
         item {
             SettingsGroup(stringResource(R.string.notifications_group_when)) {
+                if (settings.provider == Provider.OPENCLAW) item { i, n ->
+                    SwitchRow(
+                        i, n,
+                        headline = stringResource(R.string.speak_updates),
+                        supporting = stringResource(R.string.speak_updates_body),
+                        checked = settings.speakUpdates,
+                        leading = { SettingsIcon(Icons.Rounded.Campaign) },
+                        onCheckedChange = { on -> updateSettings { it.copy(speakUpdates = on) } },
+                    )
+                }
                 item { i, n ->
                     SwitchRow(
                         i, n,

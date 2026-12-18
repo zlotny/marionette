@@ -68,8 +68,9 @@ class MediaControlTool : Tool {
         val controls = controller.transportControls
         when (val effective = effective(action, playing)) {
             "pause", "stop" -> {
-                ctx.playback.stayPaused()
+                ctx.playback.stayPaused(controller)
                 if (effective == "pause") controls.pause() else controls.stop()
+                awaitState(controller) { it != PlaybackState.STATE_PLAYING && it !in LOADING }
             }
             "forward", "rewind" -> {
                 val state = controller.playbackState
@@ -87,7 +88,10 @@ class MediaControlTool : Tool {
                     "next" -> repeatSkip(args) { controls.skipToNext() }
                     "previous" -> repeatSkip(args) { controls.skipToPrevious() }
                 }
-                if (effective == "play" || held) controls.play()
+                if (effective == "play" || held) {
+                    controls.play()
+                    awaitState(controller) { it == PlaybackState.STATE_PLAYING }
+                }
             }
         }
         val state = describe(controller).toMutableMap()
@@ -114,7 +118,13 @@ class MediaControlTool : Tool {
             val packages = InstalledApps.match(InstalledApps.list(ctx.context.packageManager), app).map { it.packageName }.toSet()
             sessions.firstOrNull { it.packageName in packages }?.let { return it }
         }
-        return sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
+        return sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: sessions.firstOrNull { it.packageName == ctx.playback.heldPackage() }
+            ?: sessions.firstOrNull()
+    }
+
+    private suspend fun awaitState(controller: MediaController, reached: (Int?) -> Boolean) {
+        withTimeoutOrNull(STATE_WAIT_MILLIS) { while (!reached(controller.playbackState?.state)) delay(STATE_POLL_MILLIS) }
     }
 
     private fun describe(controller: MediaController): Map<String, Any?> {
@@ -166,6 +176,9 @@ class MediaControlTool : Tool {
         private const val DEFAULT_SEEK_SECONDS = 30
         private const val SKIP_GAP_MILLIS = 300L
         private const val KEY_START_WAIT_MILLIS = 2_000L
+        private const val STATE_WAIT_MILLIS = 1_000L
+        private const val STATE_POLL_MILLIS = 30L
+        private val LOADING = setOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)
         private const val POLL_MILLIS = 150L
     }
 }

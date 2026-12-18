@@ -81,6 +81,6 @@ class CueChannel(context: Context, private val scope: CoroutineScope) {
     companion object {
         const val RATE = 24_000
         private const val SILENCE_MILLIS = 500
-        private const val LINGER_MILLIS = 1_500L
+        const val LINGER_MILLIS = 1_500L
     }
 }

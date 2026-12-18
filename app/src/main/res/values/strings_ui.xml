@@ -23,6 +23,8 @@
     <string name="home_continue_voice">Continue by voice</string>
     <string name="voice_silence_buttons">Buttons that stop speech</string>
     <string name="voice_silence_buttons_body">While %1$s talks, a press stops the speech. The text stays on screen.</string>
+    <string name="voice_button_follow_up">Listen again after a button stop</string>
+    <string name="voice_button_follow_up_body">When on, %1$s listens for your next request after a button stops the speech. When off, the button ends the conversation.</string>
     <string name="voice_silence_power">Power button</string>
     <string name="voice_silence_volume_up">Volume up</string>
     <string name="voice_silence_volume_down">Volume down</string>
@@ -85,6 +87,8 @@
     <string name="notifications_title">Notifications</string>
     <string name="notifications_note">Marionette only notifies you when it is not on screen. Tap a notification to open its chat.</string>
     <string name="notifications_group_when">Notify me when</string>
+    <string name="speak_updates">Your agent finishes a background task</string>
+    <string name="speak_updates_body">The phone says the result out loud on the audio in use, then listens for your answer. During quiet hours or Do not disturb it only notifies.</string>
     <string name="notify_replies">A typed chat gets its answer</string>
     <string name="notify_replies_body">The final answer of a message you typed.</string>
     <string name="notify_voice_replies">A voice answer was not spoken</string>

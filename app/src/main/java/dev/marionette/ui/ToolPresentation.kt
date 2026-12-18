@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Attachment
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
@@ -105,6 +106,7 @@ object ToolPresentations {
         "list_apps" to ToolPresentation(Icons.Rounded.Apps, R.string.tool_list_apps, R.string.tool_list_apps_desc, R.string.activity_list_apps),
         "open_url" to ToolPresentation(Icons.Rounded.Link, R.string.tool_open_url, R.string.tool_open_url_desc, R.string.activity_open_url),
         "show_in_chat" to ToolPresentation(Icons.Rounded.Attachment, R.string.tool_show_in_chat, R.string.tool_show_in_chat_desc, R.string.activity_show_in_chat),
+        "new_conversation" to ToolPresentation(Icons.Rounded.RestartAlt, R.string.tool_new_conversation, R.string.tool_new_conversation_desc),
         "ask_user" to ToolPresentation(Icons.Rounded.Quiz, R.string.tool_ask_user, R.string.tool_ask_user_desc, R.string.activity_ask_user),
         "draft_message" to ToolPresentation(Icons.Rounded.EditNote, R.string.tool_draft_message, R.string.tool_draft_message_desc),
         "show_places" to ToolPresentation(Icons.Rounded.Place, R.string.tool_show_places, R.string.tool_show_places_desc),

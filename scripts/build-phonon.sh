@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-REV="${PHONON_REV:-32c1554a8ce442d672de90fc82700bbdcf08d918}"
+REV="${PHONON_REV:-86800c5b31b95a620a7658736ac31b48a93de64a}"
 SRC="build/xn-ptts"
 [ -d "$SRC" ] || git clone -q https://github.com/gradium-ai/xn-ptts "$SRC"
 git -C "$SRC" fetch -q origin && git -C "$SRC" checkout -q "$REV"

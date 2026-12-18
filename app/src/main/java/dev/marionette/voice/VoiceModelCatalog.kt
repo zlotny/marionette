@@ -6,9 +6,9 @@ enum class ModelTag { RECOMMENDED, FASTEST, CHEAPEST, SLOW }
 
 data class SttBenchmark(val id: String, val errorPercent: Double, val latencySeconds: Double, val usdPerHour: Double, val tags: Set<ModelTag> = emptySet()) {
     val accuracy: Accuracy get() = when {
-        errorPercent <= 1.0 -> Accuracy.EXCELLENT
-        errorPercent <= 3.0 -> Accuracy.GOOD
-        errorPercent <= 7.0 -> Accuracy.FAIR
+        errorPercent <= 3.5 -> Accuracy.EXCELLENT
+        errorPercent <= 5.0 -> Accuracy.GOOD
+        errorPercent <= 8.0 -> Accuracy.FAIR
         else -> Accuracy.POOR
     }
 }
@@ -25,21 +25,29 @@ object VoiceModelCatalog {
     private const val CHARS_PER_TOKEN = 4
 
     val stt = listOf(
-        SttBenchmark("openai/gpt-4o-mini-transcribe", 0.8, 0.69, 0.13, setOf(ModelTag.RECOMMENDED)),
-        SttBenchmark("microsoft/mai-transcribe-2", 1.6, 0.52, 0.10, setOf(ModelTag.FASTEST)),
-        SttBenchmark("openai/gpt-4o-transcribe", 0.8, 0.88, 0.25),
-        SttBenchmark("elevenlabs/scribe-v2", 1.6, 0.76, 0.11),
-        SttBenchmark("mistralai/voxtral-mini-transcribe", 2.4, 0.49, 0.18),
-        SttBenchmark("openai/gpt-transcribe", 0.0, 0.72, 0.27),
-        SttBenchmark("assemblyai/universal-3-5-pro", 0.0, 0.77, 0.45),
-        SttBenchmark("fish-audio/transcribe-1-pro", 0.0, 0.53, 0.36),
-        SttBenchmark("qwen/qwen3-asr-1.7b", 2.4, 1.68, 0.03, setOf(ModelTag.CHEAPEST)),
-        SttBenchmark("openai/whisper-large-v3", 4.9, 0.86, 0.09),
-        SttBenchmark("x-ai/grok-stt-1.0", 6.5, 0.64, 0.10),
-        SttBenchmark("openai/whisper-large-v3-turbo", 9.8, 0.91, 0.01),
-        SttBenchmark("openai/whisper-1", 5.7, 1.47, 0.36),
-        SttBenchmark("google/gemini-3.5-transcribe", 1.6, 2.6, 0.32),
-        SttBenchmark("google/chirp-3", 0.8, 2.27, 0.96),
+        SttBenchmark("cohere/transcribe-2", 3.1, 0.69, 0.09, setOf(ModelTag.RECOMMENDED)),
+        SttBenchmark("assemblyai/universal-3-6-pro", 4.2, 0.54, 0.30, setOf(ModelTag.FASTEST)),
+        SttBenchmark("cohere/transcribe-2-nano", 4.5, 0.61, 0.03),
+        SttBenchmark("openai/gpt-transcribe", 4.5, 0.82, 0.27),
+        SttBenchmark("assemblyai/universal-3-5-pro", 4.5, 0.63, 0.30),
+        SttBenchmark("google/chirp-3", 4.5, 2.76, 0.96),
+        SttBenchmark("mistralai/voxtral-mini-transcribe-3-0", 5.2, 0.67, 0.21),
+        SttBenchmark("mistralai/voxtral-small-transcribe-3-0", 5.2, 0.69, 0.24),
+        SttBenchmark("openai/gpt-4o-mini-transcribe", 5.5, 0.82, 0.13),
+        SttBenchmark("qwen/qwen-audio-3.1-asr-flash", 5.9, 3.0, 0.013, setOf(ModelTag.CHEAPEST)),
+        SttBenchmark("openai/whisper-1", 5.9, 1.49, 0.36),
+        SttBenchmark("microsoft/mai-transcribe-2.5", 6.2, 0.58, 0.10),
+        SttBenchmark("microsoft/mai-transcribe-2", 6.6, 0.79, 0.10),
+        SttBenchmark("google/gemini-3.5-transcribe", 6.9, 2.21, 0.32),
+        SttBenchmark("mistralai/voxtral-mini-transcribe", 7.3, 0.61, 0.18),
+        SttBenchmark("openai/gpt-4o-transcribe", 7.6, 0.93, 0.25),
+        SttBenchmark("openai/whisper-large-v3", 7.6, 1.58, 0.027),
+        SttBenchmark("qwen/qwen3-asr-1.7b", 8.0, 1.14, 0.027),
+        SttBenchmark("elevenlabs/scribe-v2", 9.0, 0.84, 0.22),
+        SttBenchmark("openai/whisper-large-v3-turbo", 9.0, 2.27, 0.024),
+        SttBenchmark("nvidia/nemotron-3.5-transcribe", 10.0, 0.70, 0.06),
+        SttBenchmark("x-ai/grok-stt-2.0", 10.7, 0.82, 0.10),
+        SttBenchmark("fish-audio/transcribe-1-pro", 40.1, 0.82, 0.36),
     )
 
     val tts = listOf(

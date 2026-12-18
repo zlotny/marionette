@@ -632,7 +632,7 @@ private fun Conversation(viewModel: HomeViewModel, topInset: Dp = 0.dp, fade: Bo
 private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, onSend: (String) -> Unit = {}, onCard: (Long, String, String) -> Unit = { _, _, _ -> }) {
     val live = remember(turn.id) { turn.status == TurnStatus.THINKING }
     Column(modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        if (turn.input.isNotBlank() || turn.attachments.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
             Box(Modifier.fillMaxWidth(USER_BUBBLE_FRACTION), contentAlignment = Alignment.CenterEnd) {
                 Surface(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp),

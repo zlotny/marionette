@@ -26,7 +26,7 @@ import java.nio.IntBuffer
 import java.nio.LongBuffer
 
 object Parakeet {
-    private const val RELEASE = "https://github.com/zlotny/marionette/releases/download/parakeet-tdt-0.6b-v3"
+    private const val RELEASE = "https://github.com/zlotny/marionette/releases/download/parakeet-tdt-0.6b-v3-ultra"
     private const val PREPROCESSOR = "nemo128.onnx"
     private const val ENCODER = "encoder-model.int8.onnx"
     private const val DECODER = "decoder_joint-model.int8.onnx"
@@ -37,8 +37,8 @@ object Parakeet {
         listOf(
             ModelFile(VOCAB, "$RELEASE/$VOCAB", 93_939L, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"),
             ModelFile(PREPROCESSOR, "$RELEASE/$PREPROCESSOR", 139_764L, "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f"),
-            ModelFile(DECODER, "$RELEASE/$DECODER", 18_202_004L, "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70"),
-            ModelFile(ENCODER, "$RELEASE/$ENCODER", 652_183_999L, "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09"),
+            ModelFile(DECODER, "$RELEASE/$DECODER", 18_203_490L, "667ffde2242a560923cba6bc7f69ef03d736f8a36ca9588f2e6f9fa818cf2fc1"),
+            ModelFile(ENCODER, "$RELEASE/$ENCODER", 649_431_593L, "714047d70be4b612dce02e0ab2f9e0d6552f78adc421f408d154070796bc2dcf"),
         ),
     )
     val state: StateFlow<ModelState> get() = model.state
@@ -51,7 +51,8 @@ object Parakeet {
         private set
 
     fun init(context: Context) {
-        if (model.dir == null) model.init(File(context.filesDir, "parakeet-v3"))
+        if (model.dir == null) model.init(File(context.filesDir, "parakeet-ultra"))
+        File(context.filesDir, "parakeet-v3").takeIf { it.exists() }?.let { scope.launch { it.deleteRecursively() } }
         if (Lab.ON) logDir = context.getExternalFilesDir("parakeet-log")
     }
 

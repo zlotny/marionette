@@ -26,6 +26,7 @@ REPLIES = [
     ("sms", {"tool": "send_sms", "args": {"to": "Lucía Martínez", "text": "Llego tarde"}, "after": "Vale, no lo envío."}),
     ("factura", {"text": "Gasto de la factura:\n\n| Concepto | Importe |\n|---|---|\n| Luz | 40,20 € |\n| Agua | 18,75 € |\n\n**Total: 58,95 €**"}),
     ("espera", {"text": "Ya está, he terminado la tarea larga.", "delay": 12}),
+    ("olvida", {"tool": "new_conversation", "args": {}}),
     ("viaje", {"tool": "ask_user", "args": {"question": "¿Cómo prefieres viajar?", "options": ["Tren", "Coche", "Avión"], "other": True}}),
     ("receta", {"text": "Una tortilla de patatas lleva huevos, patatas, aceite y sal.", "tool": "suggest_replies", "args": {"replies": ["¿Con cebolla?", "¿Cuánto tarda?", "Versión sin huevo"]}}),
     ("prioridades", {"tool": "ask_user", "args": {"question": "¿Qué te importa más en el hotel?", "options": ["Precio", "Ubicación", "Desayuno", "Piscina"], "type": "rank"}}),

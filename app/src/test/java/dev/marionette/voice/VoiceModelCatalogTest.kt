@@ -9,9 +9,10 @@ class VoiceModelCatalogTest {
     @Test
     fun sttMatchesOpenRouterAndDirectIds() {
         assertEquals("openai/gpt-4o-mini-transcribe", VoiceModelCatalog.stt("gpt-4o-mini-transcribe")?.id)
-        assertEquals(Accuracy.EXCELLENT, VoiceModelCatalog.stt("openai/gpt-4o-mini-transcribe")?.accuracy)
+        assertEquals(Accuracy.EXCELLENT, VoiceModelCatalog.stt("cohere/transcribe-2")?.accuracy)
+        assertEquals(Accuracy.FAIR, VoiceModelCatalog.stt("openai/gpt-4o-mini-transcribe")?.accuracy)
         assertEquals(Accuracy.POOR, VoiceModelCatalog.stt("openai/whisper-large-v3-turbo")?.accuracy)
-        assertTrue(ModelTag.RECOMMENDED in VoiceModelCatalog.stt("gpt-4o-mini-transcribe")!!.tags)
+        assertTrue(ModelTag.RECOMMENDED in VoiceModelCatalog.stt("cohere/transcribe-2")!!.tags)
         assertNull(VoiceModelCatalog.stt("other/gpt-4o-mini-transcribe"))
         assertNull(VoiceModelCatalog.stt(""))
     }

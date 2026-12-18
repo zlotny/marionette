@@ -5,6 +5,7 @@ import dev.marionette.core.UpdateCheck
 import android.content.Context
 import dev.marionette.agent.ActionLog
 import dev.marionette.agent.Agent
+import dev.marionette.agent.AgentInbox
 import dev.marionette.agent.ChatNotices
 import dev.marionette.agent.ConfirmationBroker
 import dev.marionette.agent.Conversation
@@ -73,5 +74,6 @@ class AppGraph(context: Context) {
         modelStats = modelStats,
         notices = ChatNotices(app, settings),
     )
+    val inbox = AgentInbox(app, scope, settings, conversation, ChatNotices(app, settings), File(app.filesDir, "agent-inbox.json")).also { it.start() }
     val health = HealthMonitor(app, settings, conversation.turns, scope)
 }

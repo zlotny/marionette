@@ -14,6 +14,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationManager
+import dev.marionette.agent.AgentInbox
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -169,6 +170,8 @@ class VoiceService : LifecycleService() {
     @Volatile private var latestPartial = ""
     @Volatile private var confirming = false
     @Volatile private var muted = false
+    @Volatile private var endedByButton = false
+    @Volatile private var asking: ConfirmationRequest? = null
     private var echoCanceller: EchoCanceller? = null
     @Volatile private var echoActive = false
     private var echoIn = 0.0
@@ -177,10 +180,13 @@ class VoiceService : LifecycleService() {
     private var echoChunks = 0
     private val cleanPcm = ShortArray(AudioSpec.CHUNK_SAMPLES)
     private val cleanSamples = FloatArray(AudioSpec.CHUNK_SAMPLES)
+    private val quietPcm = ShortArray(AudioSpec.CHUNK_SAMPLES)
+    private val quietSamples = FloatArray(AudioSpec.CHUNK_SAMPLES)
+    private var denoiser: Denoiser? = null
     @Volatile private var holdForAttach = false
     private var heldText = ""
     private var heldAt = 0L
-    private val buttons by lazy { SpeechButtons(this) { silence() } }
+    private val buttons by lazy { SpeechButtons(this) { silence(byButton = true) } }
     @Volatile private var resend: Resend? = null
     private var resendJob: Job? = null
     private val resendSignal = Channel<Unit>(Channel.CONFLATED)
@@ -237,6 +243,7 @@ class VoiceService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        graph.inbox.speaker = true
         speaker.warmUp()
         graph.confirmations.voiceHandler = ::confirmByVoice
         lifecycleScope.launch(guard) { graph.settings.settings.map { it.language }.distinctUntilChanged().collect { GeminiOnDevice.refresh(it) } }
@@ -270,6 +277,7 @@ class VoiceService : LifecycleService() {
         lifecycleScope.launch(guard) {
             graph.settings.settings.map { it.listeningPaused }.distinctUntilChanged().collect { MarionetteWidget.update(this@VoiceService) }
         }
+        lifecycleScope.launch(guard) { deliverUpdates() }
         runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback) }
         lifecycleScope.launch(guard) {
             combine(graph.audioRoutes.devices, graph.audioRoutes.connected) { _, _ -> }.collect { if (mode == Mode.WAKE) useMic(graph.audioRoutes.route().wakeInput) }
@@ -329,6 +337,8 @@ class VoiceService : LifecycleService() {
 
     override fun onDestroy() {
         running = false
+        graph.inbox.speaker = false
+        graph.inbox.pending.value.forEach(graph.inbox::notifyOnly)
         wakeTests = 0
         stopTests = 0
         graph.confirmations.voiceHandler = null
@@ -344,6 +354,8 @@ class VoiceService : LifecycleService() {
             synchronized(vadLock) { listOfNotNull(embedder, vad) }.forEach { runCatching { it.close() } }
             echoCanceller?.close()
             echoCanceller = null
+            denoiser?.close()
+            denoiser = null
             pace.close()
         }
         micExecutor.shutdown()
@@ -515,6 +527,7 @@ class VoiceService : LifecycleService() {
         Logger.i("Echo canceller: available=${AcousticEchoCanceler.isAvailable()}, attached=${echo != null}")
         var echoOn = false
         var labsAudioOn = false
+        val highPass = HighPass(HIGH_PASS_HZ)
         record.startRecording()
         detector?.reset()
         this.record = record
@@ -538,6 +551,8 @@ class VoiceService : LifecycleService() {
                     labsAudio.cut()
                     labsAudioOn = false
                 }
+                val reduceNoise = graph.settings.current.reduceNoise
+                if (reduceNoise) highPass.process(pcm, n)
                 var sum = 0.0
                 for (i in 0 until n) {
                     val s = pcm[i] / 32768f
@@ -576,8 +591,10 @@ class VoiceService : LifecycleService() {
                     Mode.WAKE, Mode.BUSY -> detector?.let { d ->
                         val working = mode == Mode.BUSY || graph.agent.busy.value
                         val clean = if (working) cancelEcho(pcm, n) else null
-                        val heard = clean ?: chunk
-                        hits.push(clean?.let { cleanPcm } ?: pcm, n)
+                        val source = clean?.let { cleanPcm } ?: pcm
+                        val quiet = if (reduceNoise) suppressNoise(source, n) else null
+                        val heard = quiet ?: clean ?: chunk
+                        hits.push(quiet?.let { quietPcm } ?: source, n)
                         d.accept(heard, graph.settings.current.wakeThreshold, listenForStop = working || stopTests > 0)?.let { detected ->
                             val hit = if (detected.wake && !voiced()) detected.copy(wake = false, blocked = true) else detected
                             if (hit.stop) onStopHit(d, hit, now, working) else hits.record(hit, now, idle = !working)
@@ -596,7 +613,8 @@ class VoiceService : LifecycleService() {
                         }
                         hits.push(pcm, n)
                         detector?.let { d ->
-                            d.accept(chunk, graph.settings.current.wakeThreshold, listenForStop = true, listenForWake = false)
+                            val heard = (if (reduceNoise) suppressNoise(pcm, n) else null) ?: chunk
+                            d.accept(heard, graph.settings.current.wakeThreshold, listenForStop = true, listenForWake = false)
                                 ?.takeIf { it.stop }?.let { onStopHit(d, it, now, working = true) }
                         }
                     }
@@ -647,6 +665,15 @@ class VoiceService : LifecycleService() {
         out.copyInto(cleanPcm, 0, 0, n)
         for (i in 0 until n) cleanSamples[i] = out[i] / 32768f
         return cleanSamples
+    }
+
+    private fun suppressNoise(pcm: ShortArray, n: Int): FloatArray? {
+        if (n != AudioSpec.CHUNK_SAMPLES) return null
+        val suppressor = denoiser ?: Denoiser.create()?.also { denoiser = it } ?: return null
+        val out = suppressor.process(pcm, n) ?: return null
+        out.copyInto(quietPcm, 0, 0, n)
+        for (i in 0 until n) quietSamples[i] = out[i] / 32768f
+        return quietSamples
     }
 
     private fun voiced(): Boolean {
@@ -761,10 +788,35 @@ class VoiceService : LifecycleService() {
         }
         micDemand.trySend(Unit)
         val settings = graph.settings.current
-        if (settings.listeningPaused) lifecycleScope.launch(guard) { graph.settings.update { it.copy(listeningPaused = false) } }
-        skipQuietHours()
-        if (settings.wakeOverlay && source in OVERLAY_SOURCES) showOverlay(screenOn = source == TriggerSource.WAKE_WORD && settings.wakeScreenOn)
+        if (source != TriggerSource.AGENT) {
+            if (settings.listeningPaused) lifecycleScope.launch(guard) { graph.settings.update { it.copy(listeningPaused = false) } }
+            skipQuietHours()
+        }
+        if (settings.wakeOverlay && source in OVERLAY_SOURCES) showOverlay(screenOn = source in SCREEN_ON_SOURCES && settings.wakeScreenOn)
     }
+
+    private suspend fun deliverUpdates() {
+        while (true) {
+            val update = graph.inbox.pending.first { it.isNotEmpty() }.first()
+            val s = graph.settings.current
+            when {
+                !s.speakUpdates || System.currentTimeMillis() - update.receivedAt > AgentInbox.SPEAK_WITHIN_MILLIS -> graph.inbox.notifyOnly(update)
+                quietNow() || doNotDisturb() -> {
+                    Logger.i("Agent update not spoken: quiet hours or Do not disturb")
+                    graph.inbox.notifyOnly(update)
+                }
+                mode == Mode.ENROLL || commandJob?.isActive == true || graph.agent.busy.value || inCall() -> delay(UPDATE_RETRY_MILLIS)
+                graph.inbox.take(update) -> {
+                    Logger.i("Agent update spoken")
+                    graph.conversation.open(update.chatId)
+                    trigger(TriggerSource.AGENT, readAloud = update.text, followUp = true)
+                }
+            }
+        }
+    }
+
+    private fun doNotDisturb(): Boolean =
+        getSystemService(NotificationManager::class.java).currentInterruptionFilter !in setOf(NotificationManager.INTERRUPTION_FILTER_ALL, NotificationManager.INTERRUPTION_FILTER_UNKNOWN)
 
     private fun showOverlay(screenOn: Boolean, followUp: Boolean = false) {
         val service = MarionetteVoiceInteractionService.instance ?: return
@@ -783,12 +835,20 @@ class VoiceService : LifecycleService() {
         sink.endpoint.complete(Endpoint.SEND_NOW)
     }
 
-    private fun silence() {
+    private fun silence(byButton: Boolean = false) {
         val status = VoiceBus.status.value
         if (!status.speaking && status.phase != VoicePhase.SPEAKING) return
         Logger.i("Speech silenced")
         Logger.ux("silenced")
         muted = true
+        if (byButton && !graph.settings.current.buttonFollowUp) {
+            Logger.i("Turn ended by button")
+            endedByButton = true
+            asking?.let {
+                it.unanswered = true
+                it.answer.complete(false)
+            }
+        }
         speaker.stop()
     }
 
@@ -825,6 +885,7 @@ class VoiceService : LifecycleService() {
             Logger.ux("turn_start", source)
             slowNoticeGiven = false
             muted = false
+            endedByButton = false
             holdForAttach = false
             graph.settings.current.let { s ->
                 if (s.sendContext) lifecycleScope.launch(guard) { graph.device.prefetch(s.contextFields, s.language) }
@@ -833,15 +894,18 @@ class VoiceService : LifecycleService() {
                 warmOnSpeech = true
             }
             graph.playback.hold()
-            graph.audioRoutes.route().let { route -> cues.open(route, graph.audioRoutes.info(route.output)) }
+            graph.audioRoutes.route().let { route ->
+                if (readAloud != null || route.requestInput?.needsCommunication != true) cues.open(route, graph.audioRoutes.info(route.output))
+            }
             var text = if (readAloud == null) {
                 takeHeld(listen(NO_SPEECH_MILLIS, earcon = true))
             } else {
                 VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
+                if (source == TriggerSource.AGENT) playEarcon(Earcon.NOTICE)
                 speak(readAloud)
-                val seconds = graph.settings.current.followUpSeconds.takeIf { it > 0 } ?: if (muted) SILENCED_LISTEN_SECONDS else 0
+                val seconds = graph.settings.current.followUpSeconds.takeIf { it > 0 } ?: if (muted || source == TriggerSource.AGENT) SILENCED_LISTEN_SECONDS else 0
                 if (!muted && (!followUp || seconds <= 0)) return
-                if (inCall()) return
+                if (inCall() || endedByButton) return
                 muted = false
                 listen(seconds * 1000L, earcon = true).also { if (it.isBlank() && failedAudio == null) return }
             }
@@ -893,7 +957,7 @@ class VoiceService : LifecycleService() {
                 val silenced = muted
                 val followUp = graph.settings.current.followUpSeconds.takeIf { it > 0 } ?: if (silenced) SILENCED_LISTEN_SECONDS else 0
                 if (!silenced && (turn.status != TurnStatus.ANSWERED || followUp <= 0)) break
-                if (inCall()) break
+                if (inCall() || endedByButton) break
                 muted = false
                 if (graph.settings.current.wakeOverlay && !AssistantSession.isShown && getSystemService(PowerManager::class.java).isInteractive) showOverlay(screenOn = false, followUp = true)
                 Logger.ux("follow_up", followUp)
@@ -919,6 +983,7 @@ class VoiceService : LifecycleService() {
             Logger.i("Voice turn done")
             Logger.ux("turn_end")
             failedAudio = null
+            endedByButton = false
             cues.close()
             mode = Mode.WAKE
             turnEndedAt = SystemClock.elapsedRealtime()
@@ -989,12 +1054,33 @@ class VoiceService : LifecycleService() {
         VoiceBus.update { it.copy(phase = VoicePhase.LISTENING, partial = "", lastError = null) }
         mode = Mode.BUSY
         val route = graph.audioRoutes.route()
-        requestMic = graph.audioRoutes.openRequestMic(route)
+        val usesComm = route.requestInput?.needsCommunication == true
+        if (usesComm) cues.closeNow()
+        val opened = graph.audioRoutes.openRequestMic(route)
+        requestMic = opened?.close
         useMic(route.requestInput)
+        val earconDevice = opened?.output ?: graph.audioRoutes.info(route.output)
         var beep: Job? = null
+        val closeMic = {
+            if (requestMic != null) {
+                useMic(graph.audioRoutes.route().wakeInput)
+                requestMic?.invoke()
+                requestMic = null
+            }
+        }
         try {
-            val beepMillis = if (earcon && graph.settings.current.earcons) Earcons.durationMillis(Earcon.WAKE, route, graph.audioRoutes.info(route.output)) else 0L
-            return transcribe(noSpeechMillis, beepMillis, quickAnswer) { if (earcon) beep = lifecycleScope.launch(guard) { playEarcon(Earcon.WAKE, route) } }
+            val beepMillis = if (earcon && graph.settings.current.earcons) Earcons.durationMillis(Earcon.WAKE, route, earconDevice) else 0L
+            return transcribe(
+                noSpeechMillis,
+                beepMillis,
+                quickAnswer,
+                onListening = { if (earcon) beep = lifecycleScope.launch(guard) { playEarcon(Earcon.WAKE, route, earconDevice) } },
+                onListenEnd = { cancelled ->
+                    beep?.cancel()
+                    closeMic()
+                    if (usesComm && !cancelled) graph.audioRoutes.route().let { r -> cues.open(r, graph.audioRoutes.info(r.output)) }
+                },
+            )
         } catch (e: CancellationException) {
             beep?.cancel()
             throw e
@@ -1005,7 +1091,7 @@ class VoiceService : LifecycleService() {
         }
     }
 
-    private suspend fun transcribe(noSpeechMillis: Long, beepMillis: Long, quickAnswer: Boolean, onListening: () -> Unit): String {
+    private suspend fun transcribe(noSpeechMillis: Long, beepMillis: Long, quickAnswer: Boolean, onListening: () -> Unit, onListenEnd: (Boolean) -> Unit = {}): String {
         val settings = graph.settings.current
         val engine = sttEngine()
         latestPartial = ""
@@ -1027,6 +1113,7 @@ class VoiceService : LifecycleService() {
                 .put("screenOn", getSystemService(PowerManager::class.java).isInteractive)
                 .put("sinceLastListenSeconds", if (lastListenEndAt == 0L) null else (SystemClock.elapsedRealtime() - lastListenEndAt) / 1000)
                 .put("levelVoice", settings.levelVoice)
+                .put("noiseReduction", settings.reduceNoise)
                 .put("gainDbAtStart", leveler.gainDb.toDouble())
                 .put("floorDbAtStart", leveler.floorDb.toDouble())
                 .put("silenceMillis", settings.silenceMillis)
@@ -1039,6 +1126,7 @@ class VoiceService : LifecycleService() {
         var sink = CommandSink(session, noSpeechMillis, beepMillis = beepMillis, quickAnswer = quickAnswer, gate = gate)
         var early: Deferred<Result<String>>? = null
         var grace: Deferred<Result<String>>? = null
+        var cancelled = false
         try {
             commandSink = sink
             mode = Mode.COMMAND
@@ -1057,6 +1145,7 @@ class VoiceService : LifecycleService() {
                     Logger.ux("voice_gone", gate?.cutSample?.let { it * 1000 / AudioSpec.SAMPLE_RATE })
                 }
                 if (endpoint == Endpoint.NO_SPEECH || endpoint == Endpoint.CANCELLED) {
+                    cancelled = endpoint == Endpoint.CANCELLED
                     session.cancel()
                     commandRecorder.finish(null)
                     return ""
@@ -1086,6 +1175,7 @@ class VoiceService : LifecycleService() {
                 sink = CommandSink(session, noSpeechMillis, quickAnswer = quickAnswer, speechStarted = true, elapsedMillis = sink.elapsedMillis, gate = gate)
             }
         } catch (e: CancellationException) {
+            cancelled = true
             grace?.cancel()
             session.cancel()
             commandRecorder.finish(null)
@@ -1096,6 +1186,7 @@ class VoiceService : LifecycleService() {
             gate?.close()
             lastListenEndAt = SystemClock.elapsedRealtime()
             commandRecorder.put("gainDbAtEnd", leveler.gainDb.toDouble())
+            onListenEnd(cancelled)
         }
         val cues = lifecycleScope.launch(guard) {
             playEarcon(Earcon.WORKING)
@@ -1204,6 +1295,20 @@ class VoiceService : LifecycleService() {
     }
 
     private suspend fun askAndListen(request: ConfirmationRequest) {
+        if (endedByButton) {
+            request.unanswered = true
+            request.answer.complete(false)
+            return
+        }
+        asking = request
+        try {
+            askAndListenNow(request)
+        } finally {
+            asking = null
+        }
+    }
+
+    private suspend fun askAndListenNow(request: ConfirmationRequest) {
         VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
         speak(request.prompt, force = true)
         var reprompted = true
@@ -1244,12 +1349,12 @@ class VoiceService : LifecycleService() {
         val text = SpeechText.clean(raw)
         if (text.isBlank()) return
         val settings = graph.settings.current
+        val cloud = SpeechSource.from(settings)?.takeUnless { it is CloudVoice && LinkSpeed.slow(this) }
         val language = if (settings.extraLanguages.isEmpty() || text.length < SHORT_REPLY_CHARS) settings.language else {
             ReplyLanguage.detect(this, text, listOf(settings.language) + settings.extraLanguages)
-                .takeIf { it == settings.language || speaker.speaks(it) } ?: settings.language
+                .takeIf { it == settings.language || cloud != null || speaker.speaks(it) } ?: settings.language
         }
         val voice = settings.ttsVoice.takeIf { language == settings.language }.orEmpty()
-        val cloud = SpeechSource.from(settings)?.takeUnless { it is CloudVoice && LinkSpeed.slow(this) }
         speech.withLock {
             Logger.ux("speak_start", text.length)
             val route = graph.audioRoutes.route()
@@ -1384,11 +1489,11 @@ class VoiceService : LifecycleService() {
 
     private fun spoken(id: Int): String = localizedResources().getString(id)
 
-    private suspend fun playEarcon(earcon: Earcon, route: AudioRoute = graph.audioRoutes.route()) {
+    private suspend fun playEarcon(earcon: Earcon, route: AudioRoute = graph.audioRoutes.route(), device: android.media.AudioDeviceInfo? = graph.audioRoutes.info(route.output)) {
         if (!graph.settings.current.earcons) return
         cuesPlaying.incrementAndGet()
         try {
-            runCatching { Earcons.play(earcon, route, graph.audioRoutes.info(route.output), graph.settings.current.let { route.cueGain(it.phoneVolume, it.earconVolume) }) }
+            runCatching { Earcons.play(earcon, route, device, graph.settings.current.let { route.cueGain(it.phoneVolume, it.earconVolume) }) }
                 .onFailure { if (it !is CancellationException) Logger.w("Earcon $earcon failed", it) }
         } finally {
             cueEndAt = SystemClock.elapsedRealtime() + CUE_ECHO_MILLIS
@@ -1726,6 +1831,7 @@ class VoiceService : LifecycleService() {
         private const val CUE_ECHO_MILLIS = 150L
         private const val VOICE_GONE_GRACE_MILLIS = 1_000L
         private const val GATE_SPEECH_PROBABILITY = 0.5f
+        private const val HIGH_PASS_HZ = 120.0
         private const val STOPPED_NOTIFICATION_ID = 17
         private const val PROGRESS_NOTIFICATION_ID = 18
         private const val PROGRESS_POLL_MILLIS = 500L
@@ -1754,7 +1860,9 @@ class VoiceService : LifecycleService() {
         private const val AGENT_VOICE_OVER_MIC = 0.015f
         private const val STOP_TRANSCRIPT_WAIT_MILLIS = 1_200L
         private const val PAUSE_GRACE_MILLIS = 1_000L
-        private val OVERLAY_SOURCES = setOf(TriggerSource.WAKE_WORD, TriggerSource.HEADSET, TriggerSource.NOTIFICATION)
+        private val OVERLAY_SOURCES = setOf(TriggerSource.WAKE_WORD, TriggerSource.HEADSET, TriggerSource.NOTIFICATION, TriggerSource.AGENT)
+        private val SCREEN_ON_SOURCES = setOf(TriggerSource.WAKE_WORD, TriggerSource.AGENT)
+        private const val UPDATE_RETRY_MILLIS = 2_000L
         private const val SHORT_REPLY_CHARS = 20
         private const val RECORD_BUFFER_SECONDS = 3
 

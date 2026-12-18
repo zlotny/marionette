@@ -41,6 +41,7 @@ object Tools {
         ListPhotosTool(),
         SharePhotoTool(),
         ShowInChatTool(),
+        NewConversationTool(),
         AskUserTool(),
         SuggestRepliesTool(),
         DraftMessageTool(),

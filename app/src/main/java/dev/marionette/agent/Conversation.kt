@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class TurnSource { TEXT, VOICE, DEBUG }
+enum class TurnSource { TEXT, VOICE, DEBUG, AGENT }
 
 @Serializable
 enum class TurnStatus { THINKING, ANSWERED, FAILED, CANCELLED }
@@ -129,6 +129,18 @@ class Conversation(
             _chats.value.firstOrNull { chat -> chat.turns.any { it.id == id } }?.let { change(it.id, persist, apply) }
         }
         return answered
+    }
+
+    @Synchronized
+    fun receive(chatId: String, session: Int, turn: Turn) {
+        val known = _current.value.id == chatId || _chats.value.any { it.id == chatId }
+        if (known) {
+            change(chatId) { it.copy(turns = it.turns + turn, updated = System.currentTimeMillis(), archived = false) }
+            return
+        }
+        val chat = Chat(chatId, title = titleFrom(turn.reply), session = session, turns = listOf(turn))
+        _chats.update { list -> (list + chat).sortedByDescending { it.updated } }
+        save(chat)
     }
 
     fun newChat() {

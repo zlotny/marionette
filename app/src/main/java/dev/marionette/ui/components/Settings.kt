@@ -145,6 +145,7 @@ fun SettingsRow(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     tapHaptic: Boolean = true,
+    supportingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onClick: (() -> Unit)? = null,
 ) {
     val flash = rememberFlash(headline)
@@ -163,7 +164,7 @@ fun SettingsRow(
                 }
                 Column(Modifier.weight(1f)) {
                     Text(headline, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    supporting?.let { Supporting(it) { text -> Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                    supporting?.let { Supporting(it) { text -> Text(text, style = MaterialTheme.typography.bodyMedium, color = supportingColor) } }
                 }
                 trailing?.let {
                     Spacer(Modifier.size(ROW_GAP))
@@ -182,7 +183,7 @@ fun SettingsRow(
         enabled = enabled,
         leadingContent = leading,
         trailingContent = trailing,
-        supportingContent = supporting?.let { { Supporting(it) { text -> Text(text) } } },
+        supportingContent = supporting?.let { { Supporting(it) { text -> Text(text, color = supportingColor) } } },
         verticalAlignment = Alignment.CenterVertically,
         colors = ListItemDefaults.segmentedColors(containerColor = container),
         modifier = modifier.then(flash.modifier),
@@ -291,7 +292,6 @@ fun <T> ChoiceRow(
     trailing: (@Composable (T) -> Unit)? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
     val selectedLabel = options.firstOrNull { it.first == selected }?.second
     val selectedDetail = describe?.invoke(selected)?.text
     SettingsRow(
@@ -302,45 +302,56 @@ fun <T> ChoiceRow(
         enabled = enabled,
         onClick = { open = true },
     )
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(headline) },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp).selectableGroup()) {
-                    items(options) { (value, label) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .selectable(
-                                    selected = value == selected,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        onSelect(value)
-                                        open = false
-                                    },
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = value == selected, onClick = null)
-                            val detail = describe?.invoke(value)
-                            Column(Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp)) {
-                                Text(label, style = MaterialTheme.typography.bodyLarge)
-                                detail?.let {
-                                    Text(it.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    it.badge?.let { badge -> ChoiceBadge(badge) }
-                                }
+    if (open) ChoiceDialog(headline, options, selected, { onSelect(it); open = false }, { open = false }, describe, trailing)
+}
+
+@Composable
+fun <T> ChoiceDialog(
+    headline: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+    describe: (@Composable (T) -> ChoiceDetail?)? = null,
+    trailing: (@Composable (T) -> Unit)? = null,
+) {
+    val haptics = LocalHapticFeedback.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(headline) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp).selectableGroup()) {
+                items(options) { (value, label) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .selectable(
+                                selected = value == selected,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    onSelect(value)
+                                },
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = value == selected, onClick = null)
+                        val detail = describe?.invoke(value)
+                        Column(Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            detail?.let {
+                                Text(it.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                it.badge?.let { badge -> ChoiceBadge(badge) }
                             }
-                            trailing?.invoke(value)
                         }
+                        trailing?.invoke(value)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_cancel)) } },
-        )
-    }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable

@@ -1,6 +1,5 @@
 package dev.marionette.ui.settings
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.size
@@ -25,6 +24,8 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.KeyboardHide
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.NoiseAware
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -52,15 +53,9 @@ import dev.marionette.settings.Languages
 import dev.marionette.settings.SttCloud
 import dev.marionette.settings.SttEngine
 import dev.marionette.voice.SpeechSource
-import dev.marionette.voice.PhononVoice
-import dev.marionette.ui.voice.localizedString
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
 import dev.marionette.voice.phonon.Phonon
 import dev.marionette.voice.stt.Parakeet
+import androidx.compose.foundation.lazy.LazyListScope
 import dev.marionette.core.ModelDownload
 import dev.marionette.core.ModelState
 import androidx.compose.material3.Text
@@ -99,6 +94,7 @@ fun RecognitionScreen(onBack: () -> Unit) {
     val parakeet by Parakeet.state.collectAsStateWithLifecycle()
     val gemini by GeminiOnDevice.speech.collectAsStateWithLifecycle()
     val nano by GeminiOnDevice.cleanup.collectAsStateWithLifecycle()
+    val phonon by Phonon.state.collectAsStateWithLifecycle()
     LaunchedEffect(settings.language) { GeminiOnDevice.refresh(settings.language) }
 
     SettingsScaffold(title = stringResource(R.string.voice_group_recognition), onBack = onBack) {
@@ -148,6 +144,7 @@ fun RecognitionScreen(onBack: () -> Unit) {
                 }
             }
         }
+        if (settings.sttEngine != SttEngine.PARAKEET) unusedModel(R.string.voice_parakeet_title, Parakeet.model, parakeet, Parakeet::delete)
         if (settings.sttEngine == SttEngine.PARAKEET) {
             item {
                 SettingsGroup(stringResource(R.string.voice_parakeet_model)) {
@@ -210,6 +207,13 @@ fun RecognitionScreen(onBack: () -> Unit) {
             }
         }
         item { SettingsNote(stringResource(R.string.voice_languages_note)) }
+        if (settings.ttsEngine == TtsEngine.PHONON && phonon == ModelState.Ready) {
+            item {
+                SettingsGroup(stringResource(R.string.voice_phonon_voices)) {
+                    phononLanguages(settings).forEach { tag -> item { i, n -> PhononVoiceRow(i, n, tag, settings.speechRate) } }
+                }
+            }
+        }
         if (nano != OnDeviceState.UNAVAILABLE) {
             item {
                 SettingsGroup(null) {
@@ -239,6 +243,16 @@ fun RecognitionScreen(onBack: () -> Unit) {
                         checked = settings.levelVoice,
                         leading = { SettingsIcon(Icons.Rounded.GraphicEq) },
                         onCheckedChange = { on -> updateSettings { it.copy(levelVoice = on) } },
+                    )
+                }
+                item { i, n ->
+                    SwitchRow(
+                        i, n,
+                        headline = stringResource(R.string.voice_noise),
+                        supporting = stringResource(R.string.voice_noise_body),
+                        checked = settings.reduceNoise,
+                        leading = { SettingsIcon(Icons.Rounded.NoiseAware) },
+                        onCheckedChange = { on -> updateSettings { it.copy(reduceNoise = on) } },
                     )
                 }
             }
@@ -286,6 +300,16 @@ fun ModelRow(index: Int, count: Int, title: String, model: ModelDownload, state:
 
 private fun megabytes(bytes: Long): Long = bytes / 1_000_000
 
+private fun LazyListScope.unusedModel(titleId: Int, model: ModelDownload, state: ModelState, onDelete: () -> Unit) {
+    if (state != ModelState.Ready && state !is ModelState.Downloading) return
+    item {
+        SettingsGroup(stringResource(R.string.voice_unused_model)) {
+            item { i, n -> ModelRow(i, n, stringResource(titleId), model, state, onDelete) }
+        }
+    }
+    item { SettingsNote(stringResource(R.string.voice_unused_model_note, stringResource(titleId), megabytes(model.totalBytes))) }
+}
+
 @Composable
 fun SpeechScreen(onBack: () -> Unit) {
     val settings by MarionetteApp.graph.settings.settings.collectAsStateWithLifecycle()
@@ -293,12 +317,7 @@ fun SpeechScreen(onBack: () -> Unit) {
     var voices by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     var rate by remember { mutableFloatStateOf(settings.speechRate) }
     val defaultVoice = stringResource(R.string.voice_default)
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val agentNameValue = agentName()
-    var preview by remember { mutableStateOf<Pair<String, String>?>(null) }
     val phonon by Phonon.state.collectAsStateWithLifecycle()
-    val catalog = remember(phonon) { Phonon.catalog() }
 
     LaunchedEffect(settings.language) {
         val locale = Languages.locale(settings.language)
@@ -400,46 +419,9 @@ fun SpeechScreen(onBack: () -> Unit) {
                         CredentialRow(i, n, Credential.of(cloud.provider), headline = stringResource(R.string.voice_cloud_key, cloud.title))
                     }
                 } else if (settings.ttsEngine == TtsEngine.PHONON) {
-                    val agent = agentNameValue
                     item { i, n -> ModelRow(i, n, stringResource(R.string.voice_phonon_title), Phonon.model, phonon, Phonon::delete) }
-                    val languages = ((listOf(settings.language) + settings.extraLanguages).map { Phonon.language(it) } + catalog.map { it.language }).distinct()
-                    languages.forEach { lang ->
-                        item { i, n ->
-                            ChoiceRow(
-                                i, n,
-                                headline = stringResource(R.string.voice_phonon_voice, Languages.locale(lang).displayLanguage),
-                                options = listOf("" to defaultVoice) + catalog.filter { it.language == lang }.map { it.name to it.name },
-                                selected = settings.phononVoices[lang].orEmpty(),
-                                describe = { name -> catalog.firstOrNull { it.name == name }?.let { ChoiceDetail(it.description) } },
-                                onSelect = { name -> updateSettings { it.copy(phononVoices = if (name.isEmpty()) it.phononVoices - lang else it.phononVoices + (lang to name)) } },
-                                leading = { SettingsIcon(Icons.Rounded.RecordVoiceOver) },
-                                trailing = { name ->
-                                    val playing = preview == lang to name
-                                    IconButton(onClick = {
-                                        speaker.stop()
-                                        if (playing) {
-                                            preview = null
-                                        } else {
-                                            preview = lang to name
-                                            scope.launch {
-                                                val route = MarionetteApp.graph.audioRoutes.route()
-                                                try {
-                                                    speaker.speak(
-                                                        localizedString(context, lang, R.string.voice_test_phrase, agent), lang, "", rate,
-                                                        PhononVoice(mapOf(lang to name), name), route,
-                                                        gain = route.speechGain(settings.phoneVolume),
-                                                    )
-                                                } finally {
-                                                    if (preview == lang to name) preview = null
-                                                }
-                                            }
-                                        }
-                                    }) {
-                                        Crossfade(playing, label = "preview") { on -> Icon(if (on) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, stringResource(if (on) R.string.voice_preview_stop else R.string.voice_preview_play)) }
-                                    }
-                                },
-                            )
-                        }
+                    if (phonon == ModelState.Ready) {
+                        phononLanguages(settings).forEach { tag -> item { i, n -> PhononVoiceRow(i, n, tag, rate) } }
                     }
                 } else {
                     item { i, n ->
@@ -470,6 +452,7 @@ fun SpeechScreen(onBack: () -> Unit) {
         if (settings.ttsEngine == TtsEngine.PHONON) {
             item { SettingsNote(stringResource(R.string.voice_phonon_note)) }
         }
+        if (settings.ttsEngine != TtsEngine.PHONON) unusedModel(R.string.voice_phonon_title, Phonon.model, phonon, Phonon::delete)
         if (settings.ttsEngine == TtsEngine.CLOUD) {
             item {
                 SettingsNote(
@@ -585,6 +568,17 @@ fun ConversationScreen(onBack: () -> Unit, onOpenHoldPhrases: () -> Unit) {
                             onCheckedChange = { on -> updateSettings { it.copy(silenceButtons = if (on) it.silenceButtons + button else it.silenceButtons - button) } },
                         )
                     }
+                }
+                item { i, n ->
+                    SwitchRow(
+                        i, n,
+                        headline = stringResource(R.string.voice_button_follow_up),
+                        supporting = stringResource(R.string.voice_button_follow_up_body, agentName()),
+                        checked = settings.buttonFollowUp,
+                        enabled = settings.silenceButtons.isNotEmpty(),
+                        leading = { SettingsIcon(Icons.Rounded.Replay) },
+                        onCheckedChange = { on -> updateSettings { it.copy(buttonFollowUp = on) } },
+                    )
                 }
             }
         }

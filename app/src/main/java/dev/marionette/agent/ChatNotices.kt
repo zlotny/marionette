@@ -29,6 +29,10 @@ class ChatNotices(private val context: Context, private val settings: SettingsSt
         }
     }
 
+    fun update(chat: Chat, text: String) {
+        post(chat, chat.title, text)
+    }
+
     fun needsAnswer(chat: Chat, question: String): Int? {
         if (!settings.current.notifyAttention) return null
         return post(chat, context.getString(R.string.notice_attention), question)

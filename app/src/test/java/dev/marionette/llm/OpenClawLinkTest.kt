@@ -124,4 +124,42 @@ class OpenClawLinkTest {
         )
         assertEquals(LinkEvent.Tool("t1", "web_search", "Web Search", done = true, failed = true), OpenClawLink.event(end))
     }
+
+    @Test
+    fun backgroundReplyTakesVisibleEndOfInternalRun() {
+        val frame = parseObject(
+            """{"type":"event","event":"agent","payload":{"runId":"885e680e-95aa-4919-ab83-c187adaf1d83","sessionKey":"agent:marionette:openai-user:marionette-abc","stream":"lifecycle",
+            "data":{"phase":"end","aborted":false,"endedAt":1797432995795,"terminalReply":{"disposition":"visible","text":"Terminó sin errores."}},"ts":1797432995795}}""",
+        )
+        val reply = OpenClawLink.backgroundReply(frame)!!
+        assertEquals("885e680e-95aa-4919-ab83-c187adaf1d83", reply.runId)
+        assertEquals("Terminó sin errores.", reply.text)
+        assertEquals("marionette-abc", reply.user)
+        assertEquals(1797432995795, reply.at)
+    }
+
+    @Test
+    fun backgroundReplySkipsHttpRunsAndSilentReplies() {
+        fun frame(runId: String, disposition: String) = parseObject(
+            """{"type":"event","event":"agent","payload":{"runId":"$runId","sessionKey":"agent:m:openai-user:u","stream":"lifecycle",
+            "data":{"phase":"end","terminalReply":{"disposition":"$disposition","text":"lanzado"}}}}""",
+        )
+        assertNull(OpenClawLink.backgroundReply(frame("chatcmpl_6e98a3b3", "visible")))
+        assertNull(OpenClawLink.backgroundReply(frame("885e680e", "silent")))
+    }
+
+    @Test
+    fun historyRepliesKeepLastTextOfEachInternalRun() {
+        val frame = parseObject(
+            """{"type":"res","ok":true,"payload":{"messages":[
+            {"role":"user","content":"Prueba","__openclaw":{"id":"1"}},
+            {"role":"assistant","content":[{"type":"text","text":"lanzado"}],"timestamp":1,"__openclaw":{"runId":"chatcmpl_6e98"}},
+            {"role":"assistant","content":[{"type":"thinking","thinking":"x"},{"type":"text","text":"Busco"}],"timestamp":2,"__openclaw":{"runId":"885e"}},
+            {"role":"assistant","content":[{"type":"text","text":"Terminó."}],"timestamp":3,"__openclaw":{"runId":"885e"}}]}}""",
+        )
+        val replies = OpenClawLink.historyReplies(frame, "agent:m:openai-user:u")
+        assertEquals(1, replies.size)
+        assertEquals("Terminó.", replies[0].text)
+        assertEquals(3L, replies[0].at)
+    }
 }

@@ -30,6 +30,7 @@ import dev.marionette.screen.MarionetteAccessibilityService
 import dev.marionette.settings.AppSettings
 import dev.marionette.settings.Languages
 import dev.marionette.settings.SettingsStore
+import dev.marionette.tools.NewConversationTool
 import dev.marionette.tools.Resolution
 import dev.marionette.tools.INLINE_TOOLS
 import dev.marionette.tools.TEXT_INLINE_TOOLS
@@ -93,6 +94,7 @@ class Agent(
     private val carried: MutableList<ChatMessage> = Collections.synchronizedList(mutableListOf())
     @Volatile private var carriedChat: String? = null
     @Volatile private var turnChat: String? = null
+    @Volatile private var freshAfter: String? = null
     @Volatile private var linkPausedUntil = 0L
     @Volatile private var unsentResults: List<ChatMessage> = emptyList()
     private var toolsRan = false
@@ -169,6 +171,7 @@ class Agent(
 
     private fun startsNewChat(source: TurnSource, s: AppSettings): Boolean {
         val chat = conversation.current.value
+        if (chat.turns.isNotEmpty() && freshAfter == chat.id) return true
         return source != TurnSource.TEXT && chat.turns.isNotEmpty() && !chat.pinned &&
             s.conversationExpired(System.currentTimeMillis() - chat.updated)
     }
@@ -202,6 +205,7 @@ class Agent(
     private suspend fun turn(input: String, source: TurnSource, onProgress: (String) -> Unit, onQuiet: () -> Unit): Turn {
         val id = System.currentTimeMillis()
         if (startsNewChat(source, settings.current)) conversation.newChat()
+        freshAfter = null
         syncHistory(conversation.current.value)
         turnChat = conversation.current.value.id
         val attached = Attachments.take()
@@ -445,6 +449,8 @@ class Agent(
                 }
                 val results = reply.toolCalls.mapIndexed { index, call -> call to executed[index]!! }
                 val outcomes = results.map { (call, result) -> outcome(call, result) }
+                val reset = results.any { (call, result) -> call.name == NewConversationTool.NAME && !result.isError() }
+                if (reset) freshAfter = chat.id
                 val inline = results.all { (call, _) -> call.name in TEXT_INLINE_TOOLS }
                 if (Outcome.OTHER !in outcomes && (source != TurnSource.TEXT || inline)) {
                     val anyDone = Outcome.DONE in outcomes
@@ -478,7 +484,7 @@ class Agent(
                         val fresh = extra ?: if ((notes.isEmpty() && !inline) || confirmed) done else null
                         if (fresh != null && notes.isNotEmpty() && !quiet) onProgress(fresh)
                         val text = listOfNotNull(notes.ifEmpty { null }, fresh).joinToString(" ")
-                        deliverInBackground(s, backend, system, pending.toList(), text)
+                        if (!reset) deliverInBackground(s, backend, system, pending.toList(), text)
                         return Reply(text, spoken = quiet || notes.isNotEmpty())
                     }
                 }

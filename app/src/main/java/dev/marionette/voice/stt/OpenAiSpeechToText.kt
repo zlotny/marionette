@@ -93,7 +93,7 @@ class OpenAiSpeechToText(
         if (extraLanguages.isEmpty()) return request(pcm, opus, language, hint = null)
         val languages = listOf(language) + extraLanguages
         if (LinkSpeed.measuredSlow()) {
-            val text = request(pcm, opus, language, hint = hint(languages))
+            val text = request(pcm, opus, language = "", hint = hint(languages))
             if (!TranscriptScript.foreign(text, languages)) return text
             Logger.i("Cloud STT returned another script, retrying in $language")
             return request(pcm, opus, language, hint = null)
@@ -101,7 +101,7 @@ class OpenAiSpeechToText(
         return supervisorScope {
             val plain = async { request(pcm, opus, language, hint = null) }
             val text = try {
-                request(pcm, opus, language, hint = hint(languages))
+                request(pcm, opus, language = "", hint = hint(languages))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -45,7 +45,7 @@ data class AudioRoute(
     val car: Boolean,
 ) {
     fun speechGain(phoneVolume: Int): Float =
-        (if (wirelessOutput) WIRELESS_SPEECH_GAIN else 1f) * VolumeOverride.factor(device?.volume ?: phoneVolume)
+        VolumeOverride.factor(device?.volume ?: phoneVolume)
 
     fun cueGain(phoneVolume: Int, earconVolume: Int): Float =
         VolumeOverride.factor(device?.volume ?: phoneVolume) * VolumeOverride.factor(earconVolume)
@@ -56,7 +56,7 @@ data class AudioRoute(
 
     val speechUsage: Int get() = when {
         carSpeaker -> AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
-        car && wirelessOutput -> AudioAttributes.USAGE_MEDIA
+        wirelessOutput -> AudioAttributes.USAGE_MEDIA
         car -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
         else -> AudioAttributes.USAGE_ASSISTANT
     }
@@ -68,7 +68,6 @@ data class AudioRoute(
         val WIRELESS_OUTPUTS = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER)
         const val ANDROID_AUTO_ID = "android-auto"
         const val PHONE_ID = "phone"
-        private const val WIRELESS_SPEECH_GAIN = 2.82f
     }
 }
 
@@ -81,6 +80,8 @@ object VolumeOverride {
 
     fun label(percent: Int): String = if (percent > 0) "+$percent%" else "$percent%"
 }
+
+enum class DeviceState { IN_USE, BELOW, CALLS_ONLY, IGNORED, NOT_CONNECTED }
 
 object AudioRouting {
     private fun callOnly(device: KnownAudioDevice, ports: List<Port>): Boolean {
@@ -104,6 +105,20 @@ object AudioRouting {
         }
         val added = seen.filter { new -> known.none { it.id == new.id } }
         return added + updated
+    }
+
+    fun states(known: List<KnownAudioDevice>, ports: List<Port>, car: Boolean): Map<String, DeviceState> {
+        val connected = seen(ports, car).map { it.id }.toSet()
+        val active = route(known, ports, car).device?.id
+        return known.associate { device ->
+            device.id to when {
+                device.id !in connected -> DeviceState.NOT_CONNECTED
+                device.id == active -> DeviceState.IN_USE
+                !device.enabled -> DeviceState.IGNORED
+                car && callOnly(device, ports) -> DeviceState.CALLS_ONLY
+                else -> DeviceState.BELOW
+            }
+        }
     }
 
     fun route(known: List<KnownAudioDevice>, ports: List<Port>, car: Boolean): AudioRoute {

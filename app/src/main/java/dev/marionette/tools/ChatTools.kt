@@ -1,5 +1,7 @@
 package dev.marionette.tools
 
+import android.content.res.Resources
+import dev.marionette.R
 import dev.marionette.core.obj
 import dev.marionette.core.parseObject
 import dev.marionette.core.string
@@ -55,5 +57,27 @@ class ShowInChatTool : Tool {
 
     companion object {
         const val NAME = "show_in_chat"
+    }
+}
+
+class NewConversationTool : Tool {
+    override val name = NAME
+    override val readOnly = true
+    override val category = ToolCategory.CHAT
+    override val description =
+        "Start a new conversation: the user's next request goes to a new chat with none of the earlier messages. " +
+            "Use it only when the user asks for it, for example: forget everything before, reset the context, start a new conversation, change of topic from zero. " +
+            "If the same message also asks for something else, do that first and call this tool last."
+    override val parameters = schema {}
+
+    override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
+
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String = res.getString(R.string.spoken_new_conversation)
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject =
+        ToolResults.ok("message" to "The next request starts a new conversation.")
+
+    companion object {
+        const val NAME = "new_conversation"
     }
 }

@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class OpenTarget { KEYBOARD, ACTIVITY, SCHEDULED, ATTACH, CHAT }
+enum class OpenTarget { KEYBOARD, SCHEDULED, ATTACH, CHAT }
 
 object AppRequests {
     const val EXTRA_OPEN = "dev.marionette.OPEN"

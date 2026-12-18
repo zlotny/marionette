@@ -38,7 +38,7 @@ class VoiceLeveler(private val rate: Int = AudioSpec.SAMPLE_RATE) {
             speechDb = if (speechDb.isNaN()) level else speechDb + (level - speechDb) * (1 - exp(-seconds / SPEECH_TAU_SECONDS))
         }
         val wanted = if (speechDb.isNaN()) gainDb else (TARGET_DB - speechDb).coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
-        val capped = min(wanted, NOISE_CAP_DB - floorDb)
+        val capped = min(wanted, max(0f, NOISE_CAP_DB - floorDb))
         val next = if (capped > gainDb) min(capped, gainDb + RISE_DB * seconds) else max(capped, gainDb - FALL_DB * seconds)
         if (output != null) {
             var gain = 10f.pow(gainDb / 20)

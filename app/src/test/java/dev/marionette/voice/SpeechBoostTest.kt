@@ -75,26 +75,8 @@ class SpeechBoostTest {
 class EarconGainTest {
     @Test
     fun gainScalesAndLimitsTones() {
-        val tone = Earcons.synthesize(Earcon.WAKE, wireless = false)
+        val tone = Earcons.synthesize(Earcon.WAKE)
         assertTrue(Earcons.applyGain(tone, 0f).all { it.toInt() == 0 })
         assertTrue(Earcons.applyGain(tone, 3f).maxOf { abs(it.toInt()) } in (tone.maxOf { abs(it.toInt()) } + 1)..32767)
-    }
-}
-
-class WirelessEarconTest {
-    private fun db(tone: ShortArray): Double {
-        val sum = tone.sumOf { (it / 32768.0) * (it / 32768.0) }
-        return 10 * log10(sum / tone.size)
-    }
-
-    @Test
-    fun wirelessEarconsAreLouderAndDoNotClip() {
-        for (earcon in listOf(Earcon.WAKE, Earcon.DONE, Earcon.ERROR, Earcon.WORKING)) {
-            val wireless = Earcons.synthesize(earcon, wireless = true)
-            val phone = Earcons.synthesize(earcon, wireless = false)
-            println("$earcon phone ${db(phone).toInt()} dB, wireless ${db(wireless).toInt()} dB")
-            assertTrue(db(wireless) > db(phone) + 3)
-            assertTrue(wireless.maxOf { abs(it.toInt()) } < 32767)
-        }
     }
 }

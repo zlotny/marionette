@@ -10,11 +10,15 @@ import dev.marionette.core.parseObject
 import dev.marionette.core.string
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -60,12 +64,19 @@ sealed interface LinkEvent {
     data class Tool(val id: String, val name: String, val summary: String, val done: Boolean, val failed: Boolean) : LinkEvent
 }
 
+data class BackgroundReply(val sessionKey: String, val runId: String, val text: String, val at: Long) {
+    val user: String get() = sessionKey.substringAfter(OpenClawLink.USER_KEY_PREFIX, "")
+}
+
 class LinkException(val result: LinkResult) : IOException(result.toString())
 
 data class GatewayModel(val ref: String, val name: String, val thinking: List<Thinking>)
 
 object OpenClawLink {
     const val READ = "operator.read"
+    const val USER_KEY_PREFIX = "openai-user:"
+    private const val HTTP_RUN_PREFIX = "chatcmpl_"
+    private const val HISTORY_LIMIT = 30
     const val WRITE = "operator.write"
     val PAIR_SCOPES = listOf(READ, WRITE)
     private const val CLIENT_ID = "cli"
@@ -84,7 +95,7 @@ object OpenClawLink {
         }
     }
 
-    fun sessionKey(user: String): String = "openai-user:$user"
+    fun sessionKey(user: String): String = "$USER_KEY_PREFIX$user"
 
     fun signaturePayload(deviceId: String, signedAt: Long, token: String, nonce: String, scopes: List<String> = listOf(READ)): String =
         listOf("v3", deviceId, CLIENT_ID, CLIENT_MODE, ROLE, scopes.joinToString(","), signedAt.toString(), token, nonce, PLATFORM, "").joinToString("|")
@@ -144,6 +155,94 @@ object OpenClawLink {
                 LinkEvent.Tool(id, name, summary, done = phase == "end", failed = status == "failed" || status == "error")
             }
             else -> null
+        }
+    }
+
+    fun backgroundReply(frame: JsonObject): BackgroundReply? {
+        if (frame.string("type") != "event" || frame.string("event") != "agent") return null
+        val payload = frame["payload"].obj() ?: return null
+        if (payload.string("stream") != "lifecycle") return null
+        val data = payload["data"].obj() ?: return null
+        if (data.string("phase") != "end" || data.boolean("aborted") == true) return null
+        val runId = payload.string("runId")?.takeUnless { it.startsWith(HTTP_RUN_PREFIX) } ?: return null
+        val key = payload.string("sessionKey") ?: return null
+        val reply = data["terminalReply"].obj()?.takeIf { it.string("disposition") == "visible" } ?: return null
+        val text = reply.string("text")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val at = data.long("endedAt") ?: payload.long("ts") ?: System.currentTimeMillis()
+        return BackgroundReply(key, runId, text, at)
+    }
+
+    fun historyReplies(frame: JsonObject, key: String): List<BackgroundReply> {
+        val messages = frame["payload"].obj()?.get("messages").arr() ?: return emptyList()
+        val byRun = LinkedHashMap<String, BackgroundReply>()
+        for (element in messages) {
+            val message = element.obj() ?: continue
+            if (message.string("role") != "assistant") continue
+            val runId = message["__openclaw"].obj()?.string("runId")?.takeUnless { it.startsWith(HTTP_RUN_PREFIX) } ?: continue
+            val text = messageText(message).takeIf { it.isNotEmpty() } ?: continue
+            byRun[runId] = BackgroundReply(key, runId, text, message.long("timestamp") ?: 0L)
+        }
+        return byRun.values.toList()
+    }
+
+    private fun messageText(message: JsonObject): String = when (val content = message["content"]) {
+        is JsonPrimitive -> content.content
+        else -> content.arr()?.mapNotNull { block -> block.obj()?.takeIf { it.string("type") == "text" }?.string("text") }?.joinToString("\n").orEmpty()
+    }.trim()
+
+    private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+
+    suspend fun inbox(
+        baseUrl: String,
+        identity: DeviceIdentity,
+        token: String,
+        agentId: String?,
+        users: Flow<Set<String>>,
+        onReady: (LinkResult.Paired) -> Unit,
+        onReply: suspend (BackgroundReply) -> Unit,
+        client: OkHttpClient = Http.client,
+    ) {
+        Connection.open(socketUrl(baseUrl), client).use { connection ->
+            val result = connection.handshake(identity, "", token)
+            if (result !is LinkResult.Paired) throw LinkException(result)
+            onReady(result)
+            val subscribing = HashMap<String, String>()
+            val reading = HashMap<String, String>()
+            val subscribed = HashSet<String>()
+            coroutineScope {
+                launch {
+                    users.collect { wanted ->
+                        for (user in wanted) {
+                            if (!synchronized(subscribed) { subscribed.add(user) }) continue
+                            val id = connection.send("sessions.messages.subscribe", buildJsonObject {
+                                put("key", sessionKey(user))
+                                agentId?.let { put("agentId", it) }
+                            })
+                            synchronized(subscribing) { subscribing[id] = user }
+                        }
+                    }
+                }
+                while (true) {
+                    val frame = connection.next()
+                    if (frame.string("type") == "res") {
+                        val id = frame.string("id") ?: continue
+                        synchronized(subscribing) { subscribing.remove(id) }?.let { user ->
+                            val key = frame["payload"].obj()?.string("key")
+                            if (frame.boolean("ok") != true || key == null) {
+                                synchronized(subscribed) { subscribed.remove(user) }
+                                throw LinkException(LinkResult.Failed(error(frame) ?: "subscribe failed"))
+                            }
+                            reading[connection.send("chat.history", buildJsonObject {
+                                put("sessionKey", key)
+                                put("limit", HISTORY_LIMIT)
+                            })] = key
+                        }
+                        reading.remove(id)?.let { key -> historyReplies(frame, key).forEach { onReply(it) } }
+                        continue
+                    }
+                    backgroundReply(frame)?.let { onReply(it) }
+                }
+            }
         }
     }
 
@@ -241,7 +340,8 @@ object OpenClawLink {
             connectResult(request("connect", connectParams(identity, nonce, signedAt, secret, token, scopes)), token)
         }
 
-        suspend fun request(method: String, params: JsonObject): JsonObject {
+        @Synchronized
+        fun send(method: String, params: JsonObject): String {
             val id = (++ids).toString()
             val frame = buildJsonObject {
                 put("type", "req")
@@ -250,6 +350,11 @@ object OpenClawLink {
                 put("params", params)
             }
             socket.send(AppJson.encodeToString(JsonObject.serializer(), frame))
+            return id
+        }
+
+        suspend fun request(method: String, params: JsonObject): JsonObject {
+            val id = send(method, params)
             while (true) {
                 val next = next()
                 if (next.string("type") == "res" && next.string("id") == id) return next
