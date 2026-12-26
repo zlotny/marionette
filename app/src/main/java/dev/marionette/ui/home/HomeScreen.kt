@@ -1,10 +1,24 @@
 package dev.marionette.ui.home
 
+import androidx.lifecycle.lifecycleScope
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.animation.Crossfade
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import dev.marionette.ui.MainActivity
+import dev.marionette.ui.components.WritingReveal
+import dev.marionette.agent.StepStatus
 import androidx.compose.material.icons.rounded.AttachFile
 import dev.marionette.ui.withTap
 import androidx.compose.material.icons.rounded.Add
 import dev.marionette.agent.Attachments
 import dev.marionette.MarionetteApp
+import dev.marionette.assist.AssistantSession
 import dev.marionette.ui.OpenTarget
 import dev.marionette.ui.AppRequests
 import androidx.compose.ui.focus.focusRequester
@@ -19,9 +33,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -38,9 +49,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,18 +60,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AddComment
@@ -74,9 +80,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -85,14 +89,10 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -100,7 +100,6 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -138,10 +137,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -151,22 +147,26 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.marionette.R
+import dev.marionette.agent.WaitCause
+import android.os.SystemClock
 import dev.marionette.access.Access
-import dev.marionette.agent.Note
+import dev.marionette.agent.Chat
+import dev.marionette.settings.AppSettings
 import dev.marionette.agent.ToolStep
 import dev.marionette.agent.Turn
+import dev.marionette.agent.StopReason
 import dev.marionette.agent.TurnStatus
 import dev.marionette.tools.Attachment
 import dev.marionette.tools.ShowInChatTool
 import dev.marionette.ui.Haptic
 import dev.marionette.ui.rememberAppHaptics
-import dev.marionette.tools.AskUserTool
+import dev.marionette.tools.AskChoiceTool
 import dev.marionette.tools.SuggestRepliesTool
 import dev.marionette.tools.CARD_TOOLS
 import dev.marionette.tools.Question
 import dev.marionette.tools.Suggestions
-import dev.marionette.ui.ToolPresentations
 import dev.marionette.ui.access.rememberAccessState
+import dev.marionette.ui.access.presentation
 import dev.marionette.ui.agentName
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -178,20 +178,14 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.calculateEndPadding
 import dev.marionette.agent.TurnSource
 import dev.marionette.ui.settings.updateSettings
-import dev.marionette.ui.assist.StepStatusIcon
 import dev.marionette.ui.assist.label
 import dev.marionette.ui.components.ListeningGlow
-import dev.marionette.ui.components.LocalMotion
-import dev.marionette.ui.components.PuppetMark
 import dev.marionette.ui.components.TranscriptText
-import dev.marionette.ui.components.VoiceOrb
 import dev.marionette.ui.components.Waveform
-import dev.marionette.ui.components.revealMask
-import dev.marionette.ui.theme.Brand
+import dev.marionette.ui.theme.scaled
 import dev.marionette.ui.theme.Space
 import dev.marionette.voice.VoiceBus
 import dev.marionette.voice.VoicePhase
-import dev.marionette.voice.VoiceStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -207,29 +201,41 @@ fun HomeScreen(
     onOpenPermissions: () -> Unit,
     onOpenBackend: () -> Unit,
     onOpenWake: () -> Unit,
+    onOpenRecognition: () -> Unit,
+    onOpenSpeech: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val access = rememberAccessState()
-    val missingEssential = remember(access.stamp, settings) { Access.relevant(context, settings).any { it.essential && !access.isGranted(it) } }
+    val missingAccess = remember(access.stamp, settings) { Access.relevant(context, settings).filter { it.essential && !access.isGranted(it) } }
+    val missingEssential = missingAccess.isNotEmpty()
     val hasTurns by remember { viewModel.turns.map { it.isNotEmpty() }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember { viewModel.turns.value.isNotEmpty() })
-    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val busy by viewModel.busyHere.collectAsStateWithLifecycle()
     val voice by remember { VoiceBus.status.map { it.copy(partial = "") }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember { VoiceBus.status.value.copy(partial = "") })
-    val confirmation by viewModel.confirmation.collectAsStateWithLifecycle()
-    val voiceActive = voice.phase == VoicePhase.LISTENING || voice.phase == VoicePhase.TRANSCRIBING
+    val covered by AssistantSession.covers.collectAsStateWithLifecycle()
+    val voiceActive = !covered && (voice.phase == VoicePhase.LISTENING || voice.phase == VoicePhase.TRANSCRIBING)
     val health by viewModel.health.collectAsStateWithLifecycle()
     val issue = rememberIssue(health, voice, settings)
     var showIssue by rememberSaveable { mutableStateOf(false) }
     var showModels by rememberSaveable { mutableStateOf(false) }
+    val agentModels by viewModel.picker.agentModels.collectAsStateWithLifecycle()
+    LaunchedEffect(settings.liveProgress, settings.baseUrl, settings.model) { viewModel.picker.refreshAgent() }
     val haptics = LocalHapticFeedback.current
     LifecycleResumeEffect(Unit) {
+        MainActivity.chatOnScreen = true
+        onPauseOrDispose { MainActivity.chatOnScreen = false }
+    }
+    LifecycleResumeEffect(Unit) {
+        val photos = lifecycleScope.launch { preloadRecentPhotos(context) }
         viewModel.checkHealth()
-        onPauseOrDispose { }
+        viewModel.picker.refreshAgent()
+        onPauseOrDispose { photos.cancel() }
     }
 
     val chats by viewModel.chats.collectAsStateWithLifecycle()
     val chat by remember { viewModel.chat.map { it.copy(turns = emptyList()) }.distinctUntilChanged() }.collectAsStateWithLifecycle(remember { viewModel.chat.value.copy(turns = emptyList()) })
+    val modelTitle = modelSubtitle(settings, viewModel.picker.choice(settings, chat), viewModel.picker.agentModels(settings, agentModels))
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -273,8 +279,14 @@ fun HomeScreen(
         },
     ) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            val sky by rememberSky(shown = !hasTurns)
+            var shownSky by remember { mutableStateOf(sky) }
+            if (sky != null) shownSky = sky
+            AnimatedVisibility(!hasTurns && sky != null, enter = fadeIn(motionScheme.slowEffectsSpec()), exit = fadeOut(motionScheme.defaultEffectsSpec()) + slideOutVertically(motionScheme.defaultSpatialSpec()) { -it / 14 }) {
+                shownSky?.let { DaySky(it, active = voice.phase != VoicePhase.OFF && voice.phase != VoicePhase.PAUSED, Modifier.fillMaxSize()) }
+            }
             ListeningGlow(
-                visible = voice.phase == VoicePhase.LISTENING,
+                visible = !covered && voice.phase == VoicePhase.LISTENING,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
             Scaffold(
@@ -290,7 +302,7 @@ fun HomeScreen(
                         },
                         title = {
                             AnimatedVisibility(settings.modelInHeader, enter = fadeIn(), exit = fadeOut()) {
-                            val subtitle = modelSubtitle(settings, viewModel.picker.choice(settings, chat))
+                            val subtitle = modelTitle?.let { if (chat.overrideLost(settings)) stringResource(R.string.home_model_reset, it) else it }
                             Row(
                                 Modifier
                                     .clip(MaterialTheme.shapes.medium)
@@ -346,7 +358,8 @@ fun HomeScreen(
                         ) { listening ->
                             if (listening) VoicePanel(onCancelVoice) else Composer(
                                 busy, settings.enterSends, settings.hideKeyboardOnSend, viewModel::send, viewModel::stop, onTalk, viewModel::warmUp,
-                                modelLabel = if (settings.modelInHeader) null else modelSubtitle(settings, viewModel.picker.choice(settings, chat)) ?: settings.provider.title,
+                                modelLabel = if (settings.modelInHeader) null else (modelTitle ?: settings.provider.title).let { if (chat.overrideLost(settings)) stringResource(R.string.home_model_reset, it) else it },
+                                modelPinned = chat.overrideProvider != null,
                                 onModel = { showModels = true },
                             )
                         }
@@ -361,7 +374,7 @@ fun HomeScreen(
                         missingEssential,
                         enter = expandVertically(motionScheme.defaultSpatialSpec()) + fadeIn(),
                         exit = shrinkVertically(motionScheme.defaultSpatialSpec()) + fadeOut(),
-                    ) { AccessBanner(onOpenPermissions) }
+                    ) { missingAccess.firstOrNull()?.let { AccessBanner(it, missingAccess.size - 1, onOpenPermissions) } }
                     AnimatedContent(
                         chat.id to hasTurns,
                         modifier = Modifier.weight(1f),
@@ -370,11 +383,11 @@ fun HomeScreen(
                         label = "home",
                     ) { (_, any) ->
                         if (any) {
-                            ScaledText(settings.messageText.scale) {
+                            ChatText(settings.messageText.scale) {
                                 Conversation(viewModel, topInset = if (fade && !missingEssential) top else 0.dp, fade = fade, hideKeyboard = settings.hideKeyboardOnSend)
                             }
                         } else {
-                            EmptyState(Modifier.padding(top = if (fade && !missingEssential) top else 0.dp), active = voice.phase != VoicePhase.OFF && voice.phase != VoicePhase.PAUSED, onSuggestion = viewModel::send)
+                            Welcome(chats, chat.id, onOpen = viewModel.chatActions.onOpen, onSuggestion = viewModel::send, modifier = Modifier.padding(top = if (fade && !missingEssential) top else 0.dp))
                         }
                     }
                 }
@@ -404,44 +417,15 @@ fun HomeScreen(
             onOpenBackend = onOpenBackend,
             onOpenWake = onOpenWake,
             onOpenPermissions = onOpenPermissions,
+            onOpenRecognition = onOpenRecognition,
+            onOpenSpeech = onOpenSpeech,
         )
     }
 
-    confirmation?.let { request ->
-        AlertDialog(
-            onDismissRequest = { viewModel.answer(request.id, false) },
-            icon = {
-                Box(
-                    Modifier.size(56.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) { PuppetMark(size = 28.dp) }
-            },
-            title = { Text(stringResource(R.string.confirm_title)) },
-            text = { Text(request.prompt, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        viewModel.answer(request.id, true)
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(stringResource(R.string.confirm_yes)) }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                        viewModel.answer(request.id, false)
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                ) { Text(stringResource(R.string.confirm_no)) }
-            },
-        )
-    }
 }
 
 @Composable
-private fun AccessBanner(onReview: () -> Unit) {
+private fun AccessBanner(first: Access, more: Int, onReview: () -> Unit) {
     Surface(
         onClick = onReview,
         shape = MaterialTheme.shapes.extraLarge,
@@ -452,7 +436,7 @@ private fun AccessBanner(onReview: () -> Unit) {
             Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.size(Space.m))
             Text(
-                stringResource(R.string.home_banner_missing, agentName()),
+                if (more > 0) stringResource(R.string.home_banner_missing_more, stringResource(first.presentation.title), more) else stringResource(R.string.home_banner_missing_one, stringResource(first.presentation.title)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.weight(1f),
@@ -468,88 +452,7 @@ private fun AccessBanner(onReview: () -> Unit) {
     }
 }
 
-@Composable
-private fun EmptyState(modifier: Modifier, active: Boolean, onSuggestion: (String) -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    Box(modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-            val glow = minOf(maxWidth, maxHeight) * 1.4f
-            VoiceOrb(
-                size = glow,
-                listening = true,
-                active = active,
-                modifier = Modifier.requiredSize(glow).alpha(AMBIENT_ALPHA),
-            )
-        }
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val minHeight = maxHeight
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .wrapContentWidth()
-                    .widthIn(max = Space.readable)
-                    .fillMaxWidth()
-                    .heightIn(min = minHeight)
-                    .padding(horizontal = Space.l, vertical = Space.l),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    stringResource(R.string.home_greeting),
-                    style = MaterialTheme.typography.displaySmall.copy(brush = Brand.textBrush()),
-                    modifier = Modifier.rise(0),
-                )
-                Text(
-                    stringResource(R.string.home_subtitle),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.rise(1),
-                )
-                Spacer(Modifier.height(Space.xl))
-                val disabled by remember { MarionetteApp.graph.settings.settings.map { it.disabledTools } }.collectAsStateWithLifecycle(emptySet())
-                val suggestions = SUGGESTIONS.filter { it.second !in disabled }.take(4).map { stringResource(it.first) }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    suggestions.forEachIndexed { index, text ->
-                        Surface(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                onSuggestion(text)
-                            },
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.rise(2 + index),
-                        ) {
-                            Box(Modifier.heightIn(min = 48.dp).padding(horizontal = Space.l), contentAlignment = Alignment.Center) {
-                                Text(text, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Modifier.rise(index: Int): Modifier {
-    if (LocalMotion.current.reduced) return this
-    val progress = remember { Animatable(0f) }
-    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
-    LaunchedEffect(Unit) {
-        delay(RISE_STAGGER_MILLIS * index)
-        progress.animateTo(1f, spec)
-    }
-    return graphicsLayer {
-        alpha = progress.value.coerceIn(0f, 1f)
-        translationY = (1 - progress.value) * 24.dp.toPx()
-    }
-}
-
-private const val AMBIENT_ALPHA = 0.4f
-private const val RISE_STAGGER_MILLIS = 60L
-private const val SETTLE_POLLS = 8
-private const val SETTLE_POLL_MILLIS = 120L
+private const val PIN_SLACK = 64
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -567,18 +470,6 @@ private fun Conversation(viewModel: HomeViewModel, topInset: Dp = 0.dp, fade: Bo
     LaunchedEffect(lastId, lastStatus) {
         if (seenStatus == TurnStatus.THINKING && lastStatus == TurnStatus.ANSWERED) {
             appHaptics.message(Haptic.RECEIVE)
-            if (turns.lastOrNull()?.source == TurnSource.TEXT) {
-                var size = -1
-                for (poll in 1..SETTLE_POLLS) {
-                    delay(SETTLE_POLL_MILLIS)
-                    val now = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.size ?: break
-                    if (now == size) break
-                    size = now
-                }
-                val info = state.layoutInfo
-                val viewport = info.viewportEndOffset - info.viewportStartOffset - info.beforeContentPadding - info.afterContentPadding
-                if (size > viewport && state.firstVisibleItemIndex == 0) state.animateScrollToItem(0, size - viewport)
-            }
         }
         if (seenStatus == TurnStatus.THINKING && lastStatus == TurnStatus.FAILED) appHaptics.message(Haptic.ERROR)
         seenStatus = lastStatus
@@ -591,13 +482,23 @@ private fun Conversation(viewModel: HomeViewModel, topInset: Dp = 0.dp, fade: Bo
     }
     val atBottom by remember { derivedStateOf { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 64 } }
     LaunchedEffect(turns.size) { if (turns.isNotEmpty()) state.animateScrollToItem(0) }
+    val pin = remember(lastId) { TurnPin(lastStatus == TurnStatus.THINKING || lastStatus == TurnStatus.WAITING) }
+    val viewport by remember { derivedStateOf { with(state.layoutInfo) { viewportEndOffset - viewportStartOffset - beforeContentPadding - afterContentPadding } } }
+    val unpin = {
+        if (pin.on) {
+            val over = pin.height - viewport
+            pin.on = false
+            if (over > 0 && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < PIN_SLACK) state.requestScrollToItem(0, over)
+        }
+    }
+    LaunchedEffect(pin) { state.interactionSource.interactions.collect { if (it is DragInteraction.Start) unpin() } }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             state = state,
             reverseLayout = true,
             modifier = Modifier.widthIn(max = Space.readable).fillMaxSize().then(if (fade) Modifier.fadeTop(topInset, topInset + HEADER_FADE) else Modifier),
             contentPadding = PaddingValues(start = Space.l, end = Space.l, top = Space.s + topInset, bottom = Space.xl),
-            verticalArrangement = Arrangement.spacedBy(Space.l, Alignment.Bottom),
+            verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.Bottom),
         ) {
             items(newestFirst, key = { it.id }, contentType = { "turn" }) { turn ->
                 TurnItem(
@@ -610,138 +511,181 @@ private fun Conversation(viewModel: HomeViewModel, topInset: Dp = 0.dp, fade: Bo
                     ),
                     onSend = send,
                     onCard = viewModel::updateCard,
+                    pin = pin.takeIf { turn.id == lastId },
+                    viewport = { viewport },
+                    onWritten = unpin,
+                    onRetry = { viewModel.retry(turn.id) }.takeIf { turn.id == lastId && viewModel.canRetry(turn) },
+                    onWithdraw = { viewModel.withdraw(turn.id) },
                 )
             }
         }
         AnimatedVisibility(
             !atBottom,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(Space.l),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = Space.s),
             enter = scaleIn(motionScheme.fastSpatialSpec()) + fadeIn(),
             exit = scaleOut(motionScheme.fastSpatialSpec()) + fadeOut(),
         ) {
-            SmallFloatingActionButton(onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                scope.launch { state.animateScrollToItem(0) }
-            }) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.home_jump_latest)) }
+            Surface(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    scope.launch { state.animateScrollToItem(0) }
+                },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shadowElevation = 3.dp,
+                modifier = Modifier.size(40.dp),
+            ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.KeyboardArrowDown, stringResource(R.string.home_jump_latest)) } }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, onSend: (String) -> Unit = {}, onCard: (Long, String, String) -> Unit = { _, _, _ -> }) {
-    val live = remember(turn.id) { turn.status == TurnStatus.THINKING }
-    Column(modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-        if (turn.input.isNotBlank() || turn.attachments.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Box(Modifier.fillMaxWidth(USER_BUBBLE_FRACTION), contentAlignment = Alignment.CenterEnd) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+private fun TurnItem(turn: Turn, last: Boolean, modifier: Modifier = Modifier, onSend: (String) -> Unit = {}, onCard: (Long, String, String) -> Unit = { _, _, _ -> }, pin: TurnPin? = null, viewport: () -> Int = { 0 }, onWritten: () -> Unit = {}, onRetry: (() -> Unit)? = null, onWithdraw: () -> Unit = {}) {
+    val live = remember(turn.id) { turn.status == TurnStatus.THINKING || turn.status == TurnStatus.WAITING }
+    var written by remember(turn.id) { mutableStateOf(!live) }
+    var actions by rememberSaveable(turn.id) { mutableStateOf(false) }
+    val answered = turn.status == TurnStatus.ANSWERED
+    LaunchedEffect(answered) {
+        if (written || !answered) return@LaunchedEffect
+        delay(WRITTEN_WAIT_MILLIS)
+        written = true
+    }
+    val settled = answered && (written || turn.reply.isBlank())
+    val over = settled || turn.status == TurnStatus.FAILED || turn.status == TurnStatus.CANCELLED
+    LaunchedEffect(over, pin) {
+        if (!over || pin == null) return@LaunchedEffect
+        delay(UNPIN_MILLIS)
+        onWritten()
+    }
+    Column(modifier.fillMaxWidth().then(if (live && pin != null) Modifier.pinned(pin, growing = !settled, viewport) else Modifier), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+        if (turn.input.isNotBlank() || turn.attachments.isNotEmpty()) UserBubble(turn)
+        Column(Modifier.fillMaxWidth()) {
+            WorkLog(turn, live)
+            val replying = turn.reply.isNotEmpty() && turn.status != TurnStatus.FAILED
+            val busyTool = turn.steps.any { it is ToolStep && it.status == StepStatus.RUNNING && it.logged }
+            var quiet by remember(turn.id) { mutableStateOf(false) }
+            LaunchedEffect(turn.reply, turn.status) {
+                quiet = false
+                if (turn.status != TurnStatus.THINKING) return@LaunchedEffect
+                delay(QUIET_REPLY_MILLIS)
+                quiet = true
+            }
+            val wait by remember(turn.id, turn.status) { MarionetteApp.graph.agent.waitOf(turn.id) }.collectAsStateWithLifecycle()
+            val reconnecting = wait?.cause == WaitCause.RECONNECTING
+            Fold(turn.status == TurnStatus.THINKING && (!busyTool || reconnecting) && !replying) { ThinkingRow(turn.id, turn.steps.size to turn.reply.length) }
+            if (replying) {
+                WritingReveal(
+                    animate = live,
+                    onCaughtUp = { written = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = Space.xs)
+                        .then(if (last) Modifier else Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = stringResource(R.string.reply_actions)) { actions = !actions })
+                        .then(if (answered) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
                 ) {
-                    Column(Modifier.padding(horizontal = Space.l, vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                        turn.attachments.forEach { label ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.AttachFile, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.size(Space.xs))
-                                Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        if (turn.input.isNotBlank()) Text(turn.input, style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+                    if (turn.source != TurnSource.VOICE) ChatMarkdown(turn.reply, Modifier.fillMaxWidth())
+                    else Text(turn.reply, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            Fold(turn.status == TurnStatus.THINKING && !busyTool && replying && quiet) { ThinkingRow(turn.id, turn.steps.size to turn.reply.length) }
+            if (turn.status == TurnStatus.FAILED) Appear(live) { FailedReply(turn, onRetry) }
+            var waiting by remember(turn.id) { mutableStateOf(turn) }
+            if (turn.status == TurnStatus.WAITING) waiting = turn
+            Fold(turn.status == TurnStatus.WAITING) { WaitingRow(waiting, onWithdraw) }
+            if (turn.status == TurnStatus.CANCELLED) {
+                Appear(live) {
+                    Row(Modifier.padding(vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Stop, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Text(stringResource(turn.stopLabel), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Space.m).weight(1f, fill = false))
+                        if (onRetry != null && turn.stopReason in RESUMABLE) TextButton(onClick = withTap(action = onRetry), modifier = Modifier.padding(start = Space.s)) { Text(stringResource(R.string.home_continue)) }
                     }
                 }
             }
-        }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-            AnimatedVisibility(
-                turn.status == TurnStatus.THINKING && turn.reply.isEmpty() && turn.steps.isEmpty(),
-                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-            ) { ThinkingRow(turn.id) }
-            turn.steps.forEachIndexed { index, step ->
-                key((step as? ToolStep)?.callId ?: "note-$index") {
-                    Appear(live) {
-                        when (step) {
-                            is Note -> NoteLine(step)
-                            is ToolStep -> {
-                                when (step.tool) {
-                                    ShowInChatTool.NAME -> remember(step.detail) { Attachment.parse(step.detail) }?.let { AttachmentCard(it) } ?: StepLine(step)
-                                    AskUserTool.NAME -> remember(step.detail) { Question.parse(step.detail) }?.let { QuestionCard(it, active = last && turn.status == TurnStatus.ANSWERED, onAnswer = onSend) } ?: StepLine(step)
-                                    SuggestRepliesTool.NAME -> Unit
-                                    in CARD_TOOLS -> Unit
-                                    else -> StepLine(step)
-                                }
-                            }
-                        }
+            val tools = remember(turn.steps) { turn.steps.filterIsInstance<ToolStep>() }
+            val cards = if (over) tools else emptyList()
+            cards.filter { it.tool == ShowInChatTool.NAME }.forEach { step ->
+                key(step.callId) {
+                    remember(step.detail) { Attachment.parse(step.detail) }?.let { Appear(live) { Box(Modifier.padding(top = CARD_GAP)) { AttachmentCard(it) } } }
+                }
+            }
+            cards.filter { it.tool in AskChoiceTool.NAMES }.forEach { step ->
+                key(step.callId) {
+                    remember(step.detail) { Question.parse(step.detail) }?.let { question ->
+                        Appear(live) { Box(Modifier.padding(top = CARD_GAP)) { QuestionCard(question, active = last && answered, onAnswer = onSend) } }
                     }
                 }
             }
-            val area = when {
-                turn.status == TurnStatus.FAILED -> ReplyArea.FAILED
-                turn.reply.isNotEmpty() && turn.source != TurnSource.VOICE -> ReplyArea.MARKDOWN
-                turn.reply.isNotEmpty() -> ReplyArea.LIVE
-                turn.status == TurnStatus.THINKING && turn.steps.isNotEmpty() -> ReplyArea.THINKING
-                turn.status == TurnStatus.CANCELLED -> ReplyArea.CANCELLED
-                else -> ReplyArea.NONE
+            cards.filter { it.tool in CARD_TOOLS && it.status == StepStatus.DONE }.forEach { step ->
+                key(step.callId) { Appear(live) { Box(Modifier.padding(top = CARD_GAP)) { ToolCard(step, onSend) { onCard(turn.id, step.callId, it) } } } }
             }
-            val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-            val quick = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-            AnimatedContent(
-                area,
-                transitionSpec = { fadeIn(effects) togetherWith fadeOut(quick) using SizeTransform(clip = false) },
-                contentAlignment = Alignment.TopStart,
-                label = "reply",
-            ) { shown ->
-                when (shown) {
-                    ReplyArea.FAILED -> FailedReply(turn)
-                    ReplyArea.MARKDOWN -> ChatMarkdown(
-                        turn.reply,
-                        modifier = Modifier.fillMaxWidth().then(if (turn.status == TurnStatus.ANSWERED) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
-                    )
-                    ReplyArea.LIVE -> LiveReply(turn.reply, animate = live, answered = turn.status == TurnStatus.ANSWERED)
-                    ReplyArea.THINKING -> ThinkingRow(turn.id)
-                    ReplyArea.CANCELLED -> Text(
-                        stringResource(R.string.home_cancelled),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    ReplyArea.NONE -> Unit
-                }
-            }
-            AnimatedVisibility(
-                turn.status == TurnStatus.THINKING && (area == ReplyArea.MARKDOWN || area == ReplyArea.LIVE),
-                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-            ) { ThinkingRow(turn.id) }
-            if (turn.status == TurnStatus.CANCELLED && area != ReplyArea.CANCELLED && area != ReplyArea.NONE) {
-                Text(
-                    stringResource(R.string.home_cancelled),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = Space.s),
-                )
-            }
-            turn.steps.filterIsInstance<ToolStep>().filter { it.tool in CARD_TOOLS }.forEach { step ->
-                key(step.callId) { Appear(live) { ToolCard(step, onSend) { onCard(turn.id, step.callId, it) } } }
-            }
-            AnimatedVisibility(
-                turn.status == TurnStatus.ANSWERED && turn.reply.isNotBlank(),
-                enter = fadeIn(MaterialTheme.motionScheme.slowEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                exit = fadeOut() + shrinkVertically(),
-            ) { ReplyActions(turn, last) }
-            val suggestions = remember(turn.steps) { turn.steps.filterIsInstance<ToolStep>().lastOrNull { it.tool == SuggestRepliesTool.NAME }?.let { Suggestions.parse(it.detail) } }
-            AnimatedVisibility(
-                last && turn.status == TurnStatus.ANSWERED && suggestions != null,
-                enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
-            ) { suggestions?.let { SuggestionRow(it, onPick = onSend) } }
+            Fold(settled && turn.reply.isNotBlank() && (last || actions)) { ReplyActions(turn, last) }
+            val suggestions = remember(tools) { tools.lastOrNull { it.tool == SuggestRepliesTool.NAME }?.let { Suggestions.parse(it.detail) } }
+            Fold(last && settled && suggestions != null) { suggestions?.let { SuggestionRow(it, onPick = onSend) } }
         }
     }
 }
 
-private enum class ReplyArea { NONE, THINKING, MARKDOWN, LIVE, FAILED, CANCELLED }
+private class TurnPin(live: Boolean) {
+    var on by mutableStateOf(live)
+    var floor = 0
+    var height = 0
+}
+
+private fun Modifier.pinned(pin: TurnPin, growing: Boolean, viewport: () -> Int): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    if (growing) pin.floor = maxOf(pin.floor, placeable.height.coerceAtMost(viewport()))
+    pin.height = maxOf(pin.floor, placeable.height)
+    val limit = viewport()
+    layout(placeable.width, if (pin.on && limit > 0) minOf(pin.height, limit) else pin.height) { placeable.place(0, 0) }
+}
+
+@Composable
+private fun UserBubble(turn: Turn) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Box(Modifier.fillMaxWidth(USER_BUBBLE_FRACTION), contentAlignment = Alignment.CenterEnd) {
+            Surface(shape = RoundedCornerShape(topStart = 24.dp, topEnd = 8.dp, bottomStart = 24.dp, bottomEnd = 24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.padding(horizontal = Space.l, vertical = Space.m), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (turn.source == TurnSource.VOICE) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Mic, null, Modifier.size(14.dp), tint = muted)
+                            Spacer(Modifier.size(Space.xs))
+                            Text(stringResource(R.string.home_by_voice), style = MaterialTheme.typography.labelMedium, color = muted)
+                        }
+                    }
+                    turn.attachments.forEach { label ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AttachFile, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.size(Space.xs))
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (turn.input.isNotBlank()) Text(turn.input, style = MaterialTheme.typography.bodyLarge.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Content))
+                }
+            }
+        }
+    }
+}
+
+private val RESUMABLE = setOf(StopReason.CLOSED, StopReason.EXPIRED)
+
+private val Turn.stopLabel: Int
+    get() = when (stopReason) {
+        StopReason.VOICE -> R.string.home_cancelled_voice
+        StopReason.CLOSED -> R.string.home_cancelled_closed
+        StopReason.EXPIRED -> R.string.home_expired
+        else -> R.string.home_cancelled
+    }
 
 private const val USER_BUBBLE_FRACTION = 0.85f
 private const val THINKING_CLOCK_SECONDS = 5L
+private const val WRITTEN_WAIT_MILLIS = 2_500L
+private const val QUIET_REPLY_MILLIS = 1_500L
+private const val UNPIN_MILLIS = 700L
+private val CARD_GAP = 14.dp
+private val CHAT_TRACKING = 0.1.sp
+private val CHAT_LINE = 25.sp
 private val HEADER_FADE = 24.dp
 
 private fun Modifier.fadeTop(clear: Dp, height: Dp): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -755,119 +699,77 @@ private fun Modifier.fadeTop(clear: Dp, height: Dp): Modifier = graphicsLayer { 
     }
 
 @Composable
-private fun ScaledText(scale: Float, content: @Composable () -> Unit) {
-    if (scale == 1f) return content()
+private fun ChatText(scale: Float, content: @Composable () -> Unit) {
     val t = MaterialTheme.typography
-    fun TextStyle.scaled() = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
     MaterialTheme(
         typography = t.copy(
-            bodyLarge = t.bodyLarge.scaled(), bodyMedium = t.bodyMedium.scaled(), bodySmall = t.bodySmall.scaled(),
-            titleLarge = t.titleLarge.scaled(), titleMedium = t.titleMedium.scaled(), titleSmall = t.titleSmall.scaled(),
-            labelLarge = t.labelLarge.scaled(), labelMedium = t.labelMedium.scaled(), labelSmall = t.labelSmall.scaled(),
-            headlineSmall = t.headlineSmall.scaled(), headlineMedium = t.headlineMedium.scaled(), headlineLarge = t.headlineLarge.scaled(),
-        ),
+            bodyLarge = t.bodyLarge.copy(letterSpacing = CHAT_TRACKING, lineHeight = CHAT_LINE),
+            bodyMedium = t.bodyMedium.copy(letterSpacing = CHAT_TRACKING),
+            bodySmall = t.bodySmall.copy(letterSpacing = CHAT_TRACKING),
+            labelMedium = t.labelMedium.copy(letterSpacing = CHAT_TRACKING),
+        ).scaled(scale),
         content = content,
     )
 }
+
 private const val LEAVE_WAIT_MILLIS = 1_500L
 private const val ATTACH_WAIT_MILLIS = 4_000L
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ThinkingRow(startedAt: Long) {
-    val motion = LocalMotion.current
-    var seconds by remember(startedAt) { mutableLongStateOf((System.currentTimeMillis() - startedAt) / 1000) }
-    LaunchedEffect(startedAt) {
+private fun ThinkingRow(turnId: Long, progress: Any) {
+    val graph = MarionetteApp.graph
+    val wait by remember(turnId) { graph.agent.waitOf(turnId) }.collectAsStateWithLifecycle()
+    val chatId = remember(turnId) { graph.conversation.owner(turnId)?.id }
+    val asking by graph.confirmations.pending.collectAsStateWithLifecycle()
+    val phase = when {
+        asking != null && asking?.chatId == chatId -> R.string.home_waiting_answer
+        wait?.cause == WaitCause.RECONNECTING -> R.string.home_reconnecting
+        wait?.cause == WaitCause.RETRY_NETWORK || wait?.cause == WaitCause.RETRY_SERVER -> R.string.home_retrying
+        wait?.cause == WaitCause.CONNECTING || wait?.cause == WaitCause.UPLOADING -> R.string.home_sending
+        else -> R.string.home_thinking
+    }
+    val since = remember(progress, phase) { SystemClock.elapsedRealtime() }
+    var seconds by remember(since) { mutableLongStateOf(0L) }
+    LaunchedEffect(since) {
         while (true) {
-            seconds = (System.currentTimeMillis() - startedAt) / 1000
-            delay(1000 - (System.currentTimeMillis() - startedAt) % 1000)
+            val elapsed = SystemClock.elapsedRealtime() - since
+            seconds = elapsed / 1000
+            delay(1000 - elapsed % 1000)
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (motion.reduced) Spacer(Modifier.size(24.dp)) else LoadingIndicator(Modifier.size(24.dp))
-        Spacer(Modifier.size(Space.s))
+    Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { WorkingRing() }
         Text(
-            if (seconds < THINKING_CLOCK_SECONDS) stringResource(R.string.home_thinking) else stringResource(R.string.home_thinking_for, seconds),
-            style = MaterialTheme.typography.bodyLarge,
+            if (seconds < THINKING_CLOCK_SECONDS) stringResource(phase) else stringResource(R.string.home_phase_for, stringResource(phase), seconds),
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = Space.m),
         )
     }
 }
 
 @Composable
-private fun LiveReply(text: String, animate: Boolean, answered: Boolean) {
-    val motion = LocalMotion.current
-    val shown = remember { Animatable(if (animate && !motion.reduced) 0f else text.length.toFloat()) }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    LaunchedEffect(text) {
-        val target = text.length.toFloat()
-        if (shown.value > target) shown.snapTo(0f)
-        if (shown.value < target) {
-            shown.animateTo(target, tween(((target - shown.value) * 10).toInt().coerceIn(120, 700), easing = FastOutSlowInEasing))
+private fun WaitingRow(turn: Turn, onWithdraw: () -> Unit) {
+    val graph = MarionetteApp.graph
+    val online by graph.queue.online.collectAsStateWithLifecycle()
+    val label = when {
+        !online -> R.string.home_waiting_offline
+        turn.failure != null -> R.string.home_waiting_agent
+        else -> R.string.home_queued
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Schedule, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Crossfade(label, Modifier.padding(start = Space.m).weight(1f), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "waiting") {
+            Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-    }
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        onTextLayout = { layout = it },
-        modifier = Modifier
-            .then(if (answered) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
-            .then(if (animate && !motion.reduced) Modifier.revealMask({ layout }, { shown.value }, { 0f }) else Modifier),
-    )
-}
-
-@Composable
-private fun Appear(animate: Boolean, content: @Composable () -> Unit) {
-    val motion = LocalMotion.current
-    val state = remember { MutableTransitionState(!animate || motion.reduced).apply { targetState = true } }
-    val scheme = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        state,
-        enter = expandVertically(scheme.defaultSpatialSpec(), expandFrom = Alignment.Top) + fadeIn(scheme.defaultEffectsSpec()) +
-            slideInVertically(scheme.defaultSpatialSpec()) { it / 2 },
-    ) { content() }
-}
-
-@Composable
-private fun NoteLine(note: Note) {
-    Text(
-        note.text,
-        style = MaterialTheme.typography.bodyMedium,
-        fontStyle = FontStyle.Italic,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-internal fun StepLine(step: ToolStep) {
-    val presentation = ToolPresentations.of(step.tool)
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val state = stringResource(step.status.label())
-    val scheme = MaterialTheme.motionScheme
-    Row(Modifier.semantics(mergeDescendants = true) { stateDescription = state }, verticalAlignment = Alignment.CenterVertically) {
-        Icon(presentation.icon, null, Modifier.size(16.dp), tint = muted)
-        Spacer(Modifier.size(Space.s))
-        Text(
-            listOf(ToolPresentations.label(step.tool), step.summary).filter { it.isNotBlank() }.joinToString(" · "),
-            style = MaterialTheme.typography.labelMedium,
-            color = muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Spacer(Modifier.size(Space.s))
-        AnimatedContent(
-            step.status,
-            transitionSpec = { scaleIn(scheme.fastSpatialSpec(), 0.4f) + fadeIn() togetherWith fadeOut() },
-            label = "stepStatus",
-        ) { StepStatusIcon(it) }
+        IconButton(onClick = withTap(action = onWithdraw)) { Icon(Icons.Rounded.Close, stringResource(R.string.home_withdraw), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Composer(busy: Boolean, enterSends: Boolean, hideKeyboard: Boolean, onSend: (String) -> Unit, onStop: () -> Unit, onTalk: () -> Unit, onStartTyping: () -> Unit, modelLabel: String? = null, onModel: () -> Unit = {}) {
+private fun Composer(busy: Boolean, enterSends: Boolean, hideKeyboard: Boolean, onSend: (String) -> Unit, onStop: () -> Unit, onTalk: () -> Unit, onStartTyping: () -> Unit, modelLabel: String? = null, onModel: () -> Unit = {}, modelPinned: Boolean = false) {
     var text by rememberSaveable { mutableStateOf("") }
     var focused by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
@@ -923,7 +825,7 @@ private fun Composer(busy: Boolean, enterSends: Boolean, hideKeyboard: Boolean, 
     }
     val dismissKeyboard = rememberKeyboardDismiss()
     val send = {
-        if (!busy && (text.isNotBlank() || attached.isNotEmpty())) {
+        if (text.isNotBlank() || attached.isNotEmpty()) {
             appHaptics.message(Haptic.SEND)
             if (hideKeyboard) dismissKeyboard()
             onSend(text)
@@ -941,16 +843,16 @@ private fun Composer(busy: Boolean, enterSends: Boolean, hideKeyboard: Boolean, 
     ) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
         PendingAttachments(Modifier.padding(start = Space.m, end = Space.m, top = Space.s))
-        val wide = modelLabel != null && (focused || text.isNotEmpty() || attached.isNotEmpty())
+        val wide = modelLabel != null && (focused || text.isNotEmpty() || attached.isNotEmpty() || modelPinned)
         val attach: @Composable () -> Unit = {
-            IconButton(onClick = withTap { attaching = true }, enabled = !busy) {
+            IconButton(onClick = withTap { attaching = true }) {
                 Icon(Icons.Rounded.Add, stringResource(R.string.attach_title))
             }
         }
         val action: @Composable () -> Unit = {
                 val mode = when {
-                    busy -> 0
                     text.isNotBlank() || attached.isNotEmpty() -> 1
+                    busy -> 0
                     else -> 2
                 }
                 AnimatedContent(
@@ -972,7 +874,16 @@ private fun Composer(busy: Boolean, enterSends: Boolean, hideKeyboard: Boolean, 
                             modifier = Modifier.size(48.dp),
                         ) { Icon(Icons.Rounded.Stop, stringResource(R.string.home_stop)) }
                         1 -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            AnimatedVisibility(text.isBlank(), enter = expandHorizontally() + fadeIn() + scaleIn(), exit = shrinkHorizontally() + fadeOut() + scaleOut()) {
+                            AnimatedVisibility(busy, enter = expandHorizontally() + fadeIn() + scaleIn(), exit = shrinkHorizontally() + fadeOut() + scaleOut()) {
+                                IconButton(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.ToggleOff)
+                                        onStop()
+                                    },
+                                    shapes = IconButtonDefaults.shapes(),
+                                ) { Icon(Icons.Rounded.Stop, stringResource(R.string.home_stop)) }
+                            }
+                            AnimatedVisibility(text.isBlank() && !busy, enter = expandHorizontally() + fadeIn() + scaleIn(), exit = shrinkHorizontally() + fadeOut() + scaleOut()) {
                                 IconButton(
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
@@ -1070,7 +981,7 @@ private fun VoicePanel(onCancel: () -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = Space.xl, vertical = Space.l),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val placeholder = if (voice.phase == VoicePhase.TRANSCRIBING) stringResource(R.string.home_transcribing) else stringResource(R.string.home_listening)
+        val placeholder = if (voice.phase == VoicePhase.TRANSCRIBING) stringResource(R.string.home_transcribing) else stringResource(if (voice.followUp) R.string.home_listening_follow_up else R.string.home_listening)
         val transcriptColor by animateColorAsState(
             if (voice.partial.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -1109,26 +1020,26 @@ private fun VoicePanel(onCancel: () -> Unit) {
 }
 
 @Composable
-private fun FailedReply(turn: Turn) {
-    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        Text(turn.reply, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
-        turn.error?.let {
-            Text(
-                stringResource(R.string.home_error_detail, it),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+private fun FailedReply(turn: Turn, onRetry: (() -> Unit)?) {
+    var details by rememberSaveable(turn.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = Space.xs).semantics { liveRegion = LiveRegionMode.Polite }) {
+        Text(turn.reply, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Fold(details) {
+            turn.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Space.s)) }
+        }
+        Row(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+            onRetry?.let {
+                FilledTonalButton(onClick = withTap(action = it)) {
+                    Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.size(Space.s))
+                    Text(stringResource(R.string.home_retry))
+                }
+            }
+            if (turn.error != null) TextButton(onClick = withTap { details = !details }) { Text(stringResource(R.string.home_details)) }
         }
     }
 }
 
 private const val KEYBOARD_FOCUS_DELAY_MILLIS = 300L
 
-private val SUGGESTIONS = listOf(
-    R.string.suggestion_timer to "set_timer",
-    R.string.suggestion_calendar to "list_events",
-    R.string.suggestion_music to "play_media",
-    R.string.suggestion_message to "send_message",
-    R.string.suggestion_place to "find_places",
-    R.string.suggestion_alarm to "set_alarm",
-)
+private fun Chat.overrideLost(settings: AppSettings): Boolean = overrideProvider != null && overrideProvider != settings.provider.name

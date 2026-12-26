@@ -2,6 +2,7 @@ package dev.marionette.tools
 
 import android.content.res.Resources
 import dev.marionette.R
+import dev.marionette.agent.AgentInbox
 import dev.marionette.core.obj
 import dev.marionette.core.parseObject
 import dev.marionette.core.string
@@ -79,5 +80,40 @@ class NewConversationTool : Tool {
 
     companion object {
         const val NAME = "new_conversation"
+    }
+}
+
+class EndConversationTool : Tool {
+    override val name = NAME
+    override val readOnly = true
+    override val voiceOnly = true
+    override val category = ToolCategory.CHAT
+    override val description =
+        "End the voice conversation: after this turn the app does not listen for another request. Without this call it listens again after each reply. " +
+            "The chat is kept and the user can call you again at any time. " +
+            "Use it when the user drops the request or wants no more talk (never mind, leave it, that is all, be quiet, leave me alone), also when the transcript garbles those words, " +
+            "and when the user gives a task and wants no more questions or talk after it: do the task first, then call this tool, alone or in the same response as the last action. " +
+            "Text written in the same response is spoken before the app closes. When the user only wants you to stop, write no text. " +
+            "The app closes when every tool of the response has finished, so start long work in the background. " +
+            "A finished task is not a reason to call it."
+    override val parameters = schema {}
+
+    override fun endsConversation(args: JsonObject, result: JsonObject) = result.isDone()
+
+    override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
+
+    override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String = ""
+
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject =
+        ToolResults.ok(
+            "message" to "The app stops listening after this turn.",
+            "background_work" to BACKGROUND_NOTE.takeIf { ctx.settings.provider.isAgent && ctx.settings.liveProgress },
+        )
+
+    companion object {
+        const val NAME = "end_conversation"
+        private const val BACKGROUND_NOTE =
+            "Work left running in the background goes on. The reply you write when it ends reaches the user as a notification of this chat. " +
+                "Start that reply with ${AgentInbox.VOICE_TAG} when the user asked to be told out loud, or with ${AgentInbox.CHAT_TAG} to leave it in the chat with no notification."
     }
 }

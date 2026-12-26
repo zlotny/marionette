@@ -17,7 +17,7 @@ enum class Provider(
     ANTHROPIC("Anthropic", "https://api.anthropic.com/v1", ApiStyle.ANTHROPIC, true, false, "claude-haiku-5-5", "https://console.anthropic.com/settings/keys"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", ApiStyle.OPENAI_CHAT, true, false, "", "https://openrouter.ai/keys"),
     GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", ApiStyle.OPENAI_CHAT, true, false, "", "https://aistudio.google.com/apikey"),
-    CUSTOM("OpenAI-compatible", "http://10.0.2.2:11434/v1", ApiStyle.OPENAI_CHAT, false, true, ""),
+    CUSTOM("OpenAI-compatible", "", ApiStyle.OPENAI_CHAT, false, true, ""),
     ;
 
     companion object {

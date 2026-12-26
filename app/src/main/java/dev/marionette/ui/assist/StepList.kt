@@ -1,25 +1,23 @@
 package dev.marionette.ui.assist
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
@@ -29,7 +27,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -49,49 +46,41 @@ import dev.marionette.ui.components.LocalMotion
 import dev.marionette.ui.components.Motion
 import dev.marionette.ui.theme.Extended
 
-private const val MAX_CHIPS = 4
+private const val MAX_STEPS = 4
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StepChips(steps: List<ToolStep>, modifier: Modifier = Modifier) {
+fun StepList(steps: List<ToolStep>, modifier: Modifier = Modifier) {
     val motion = LocalMotion.current
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        steps.takeLast(MAX_CHIPS).forEach { step -> key(step.callId) { StepChip(step, motion) } }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        steps.takeLast(MAX_STEPS).forEach { step -> key(step.callId) { StepLine(step, motion) } }
     }
 }
 
 @Composable
-private fun StepChip(step: ToolStep, motion: Motion) {
+private fun StepLine(step: ToolStep, motion: Motion) {
     val shown = remember { MutableTransitionState(motion.reduced).apply { targetState = true } }
     val state = stringResource(step.status.label())
-    AnimatedVisibility(
-        shown,
-        enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-            scaleIn(spring(dampingRatio = 0.6f, stiffness = 500f), initialScale = 0.6f) +
-            expandHorizontally(spring(dampingRatio = 0.9f, stiffness = 500f), expandFrom = Alignment.Start, clip = false),
-    ) {
+    AnimatedVisibility(shown, enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandVertically(spring(dampingRatio = 0.9f, stiffness = 500f))) {
         val presentation = ToolPresentations.of(step.tool)
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.semantics(mergeDescendants = true) { stateDescription = state }) {
-            Row(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(presentation.icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    listOf(ToolPresentations.label(step.tool), step.summary).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 220.dp),
-                )
-                Spacer(Modifier.size(8.dp))
-                AnimatedContent(
-                    step.status,
-                    transitionSpec = {
-                        (scaleIn(spring(dampingRatio = 0.5f, stiffness = 600f), initialScale = 0.4f) + fadeIn()) togetherWith
-                            (scaleOut(targetScale = 0.4f) + fadeOut())
-                    },
-                    label = "stepStatus",
-                ) { StepStatusIcon(it, motion) }
-            }
+        Row(Modifier.fillMaxWidth().heightIn(min = 24.dp).semantics(mergeDescendants = true) { stateDescription = state }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(presentation.icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.size(12.dp))
+            Text(
+                listOf(ToolPresentations.label(step.tool), step.summary).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(12.dp))
+            AnimatedContent(
+                step.status,
+                transitionSpec = {
+                    (scaleIn(spring(dampingRatio = 0.5f, stiffness = 600f), initialScale = 0.4f) + fadeIn()) togetherWith
+                        (scaleOut(targetScale = 0.4f) + fadeOut())
+                },
+                label = "stepStatus",
+            ) { StepStatusIcon(it, motion, Modifier.size(18.dp)) }
         }
     }
 }
@@ -101,6 +90,7 @@ fun StepStatus.label(): Int = when (this) {
     StepStatus.DONE -> R.string.step_done
     StepStatus.FAILED -> R.string.step_failed
     StepStatus.DECLINED -> R.string.step_declined
+    StepStatus.CUT -> R.string.step_cut
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -110,6 +100,6 @@ fun StepStatusIcon(status: StepStatus, motion: Motion = LocalMotion.current, mod
         StepStatus.RUNNING -> if (motion.ambient) LoadingIndicator(modifier) else Icon(Icons.Rounded.HourglassTop, null, modifier, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         StepStatus.DONE -> Icon(Icons.Rounded.Check, null, modifier, tint = Extended.colors.success)
         StepStatus.FAILED -> Icon(Icons.Rounded.Error, null, modifier, tint = MaterialTheme.colorScheme.error)
-        StepStatus.DECLINED -> Icon(Icons.Rounded.Block, null, modifier, tint = MaterialTheme.colorScheme.outline)
+        StepStatus.DECLINED, StepStatus.CUT -> Icon(Icons.Rounded.Block, null, modifier, tint = MaterialTheme.colorScheme.outline)
     }
 }

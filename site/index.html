@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Marionette: the Android voice assistant that gets better with you</title>
-<meta name="description" content="A free, open-source, hands-free voice assistant for Android. It learns your voice, works with the agent you choose, and gets better as you train it. Not a fixed assistant.">
-<meta name="theme-color" content="#faf6f0">
+<title>Marionette: the Android voice assistant that does what you say</title>
+<meta name="description" content="A free, open-source, hands-free voice assistant for Android. It sends the message, starts the route and saves the appointment. You choose who does the thinking and what leaves your phone.">
+<meta name="theme-color" content="#fbf6ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0b10" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://marionette.ndrs.es/">
 <link rel="alternate" hreflang="en" href="https://marionette.ndrs.es/">
 <link rel="alternate" hreflang="es" href="https://marionette.ndrs.es/es/">
@@ -14,32 +15,21 @@
 <meta name="google-site-verification" content="xGcxIlyzYVDsrvQq4sVZuJMY3wICR12JwhaztjCRH0U">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Marionette">
-<meta property="og:title" content="Marionette: the voice assistant that gets better with you">
-<meta property="og:description" content="A hands-free Android voice assistant. Train it with your voice, bring your own agent, and shape it over time.">
+<meta property="og:title" content="Marionette: say it, and it’s done">
+<meta property="og:description" content="The Android voice assistant that sends the message, starts the route and saves the appointment, with your phone in your pocket.">
 <meta property="og:url" content="https://marionette.ndrs.es/">
 <meta property="og:image" content="https://marionette.ndrs.es/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Marionette website: Starts simple. Gets better with you. Next to a phone showing a chat with the assistant.">
+<meta property="og:image:alt" content="Marionette website: Say it. It’s done. Next to a phone that answers a spoken request.">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script>
-(() => {
-  let theme = null;
-  try { theme = localStorage.getItem("theme"); } catch (e) {}
-  if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.classList.add("js");
-})();
-</script>
 <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/geist-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://api.fontshare.com">
 <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
 <link href="https://api.fontshare.com/v2/css?f[]=sentient@300,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="style.css">
 <script type="application/ld+json">
 [
@@ -69,209 +59,197 @@
 </script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-cal"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></g>
+    <g id="i-msg"><path d="M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H9.5L5 20.5V17a3 3 0 0 1-1-2.3z"/></g>
+    <g id="i-time"><circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 1.5M9.5 3h5"/></g>
+    <g id="i-pin"><path d="M12 21s6.5-5.8 6.5-11A6.5 6.5 0 0 0 5.5 10c0 5.2 6.5 11 6.5 11z"/><circle cx="12" cy="10" r="2.3"/></g>
+    <g id="i-term"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/></g>
+    <g id="i-moon"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></g>
+    <g id="i-check"><path d="m5 12.5 4.5 4.5L19 7.5"/></g>
+    <g id="i-x"><path d="M6 6l12 12M18 6 6 18"/></g>
+    <g id="i-mic"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></g>
+    <g id="i-down"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></g>
+    <g id="i-bell"><path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"/></g>
+    <g id="i-search"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></g>
+    <g id="i-note"><path d="M9 18V6l10-2v11.5"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></g>
+    <g id="i-ear"><path d="M7 10a5 5 0 0 1 10 0c0 3.5-3.5 4-3.5 7a3 3 0 0 1-5.5 1.5"/><path d="M10 10.5a2 2 0 0 1 4 0c0 1.3-1.5 1.7-1.5 3"/></g>
+    <g id="i-voice"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/></g>
+    <g id="i-brain"><path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8zM19 16.5v4M17 18.5h4"/></g>
+    <g id="i-phone"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></g>
+    <g id="i-home"><path d="M4 11.5 12 5l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/></g>
+    <g id="i-cloud"><path d="M7.5 18.5a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.6 9.8a4.4 4.4 0 0 1-.6 8.7z"/></g>
+  </defs>
+</svg>
 
-<header class="nav">
-  <a class="wordmark" href="#"><img src="icon.svg" alt="">Marionette</a>
-  <div class="nav__actions">
-    <button class="theme-toggle" type="button" aria-label="Switch theme">
-      <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
-      <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-    </button>
-    <a class="btn btn-line btn-sm" href="#download">Download</a>
-  </div>
+<header class="nav wrap">
+  <a class="wordmark" href="./"><img src="icon.svg" alt="">Marionette</a>
+  <nav><a href="#does">What it does</a><a href="#ways">Your way</a><a href="#day">A day</a><a href="#install">Install</a></nav>
+  <a class="btn small" href="#install">Download</a>
 </header>
 
 <main>
   <section class="hero">
-    <div class="grain"></div>
-    <div class="strands" aria-hidden="true"></div>
-
-    <div class="stage" aria-hidden="true">
-      <div class="puppet" id="puppet">
-        <div class="puppet__strings"><i style="left:24%"></i><i style="left:50%"></i><i style="left:76%"></i></div>
-        <div class="device">
-          <div class="device__screen">
-            <img class="shot-light" src="img/app-light.webp" alt="" width="1080" height="2410" loading="lazy" decoding="async">
-            <img class="shot-dark" src="img/app-dark.webp" alt="" width="1080" height="2410" loading="lazy" decoding="async">
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="page">
+    <div class="wrap hero__in">
       <div class="hero__copy">
-        <h1><span class="line enter" style="--d: 60ms">Starts simple.</span> <b class="line enter" style="--d: 150ms">Gets better with you.</b></h1>
-        <p class="hero__lede enter" style="--d: 240ms">Marionette is a hands-free voice assistant for Android. It learns your voice, works with the agent you choose, and improves every time you correct it. Not a fixed assistant. Yours to shape.</p>
-        <div class="hero__cta enter" style="--d: 320ms">
-          <a class="btn btn-fill" href="https://github.com/zlotny/marionette/releases/latest/download/marionette.apk">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
-            Download the APK
-          </a>
-          <span class="hero__note">Free · v<span data-release="short">1.7</span> · <span data-release="size">57</span> MB · Android 10+</span>
+        <h1>Say it.<br><b>It’s done.</b></h1>
+        <p class="lede">The Android voice assistant that sends the message, starts the route and saves the appointment, with your phone in your pocket.<span class="more"> You choose who does the thinking and what leaves the phone.</span></p>
+        <div class="cta">
+          <a class="btn" href="https://github.com/zlotny/marionette/releases/latest/download/marionette.apk"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg>Download the APK</a>
+          <button class="btn ghost" type="button" data-say="0"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg>See it answer</button>
         </div>
-        <details class="why enter" style="--d: 390ms">
-          <summary>Why an APK and not the Play Store?</summary>
-          <p>To act for you, Marionette needs access that Google Play limits: sending text messages, seeing every app you have installed, operating other apps through accessibility, and using your location in the background. A store version would lose those abilities. The APK keeps all of them, and you still choose which ones to switch on.</p>
-        </details>
+        <p class="fine">Free · Open source · Android 10+ · No account</p>
+      </div>
+      <div class="show">
+        <i class="disc" id="disc"></i>
+        <div class="phone"><div class="screen">
+          <i class="screen__sun" id="psun"></i>
+          <div class="screen__bar" aria-hidden="true"><span id="pclock">17:00</span><span class="cam"></span><span class="batt"></span></div>
+          <div class="screen__body">
+            <p class="screen__hi" id="phi">Good afternoon</p>
+            <p class="screen__q">What can I do for you?</p>
+            <p class="screen__info"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cal"/></svg>Dentist at 10:30</p>
+            <div class="chips"><button type="button" data-say="0">Tell Ana I’m running late</button><button type="button" data-say="1">Find a pharmacy on my way</button><button type="button" data-say="2">Ten minutes for the pasta</button></div>
+            <button class="ask" type="button" data-say="0">Ask Marionette<span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mic"/></svg></span></button>
+          </div>
+          <div class="talk" aria-hidden="true">
+            <i class="talk__fog"></i><canvas id="tlight"></canvas>
+            <div class="talk__in"><p class="talk__label" id="tlabel"></p><p class="talk__say" id="tsay"></p><ul class="talk__steps" id="tsteps"></ul><p class="talk__reply" id="treply"></p></div>
+          </div>
+        </div></div>
+        <div class="you" id="you" aria-hidden="true"><span>You</span><i></i><i></i><i></i><i></i><i></i></div>
+        <button class="hold" id="hold" type="button" aria-label="Pause the animation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path id="holdp" d="M9 6v12M15 6v12"/></svg></button>
       </div>
     </div>
   </section>
 
-  <section class="map" aria-labelledby="map-title">
-    <div class="page">
-      <div class="map__head">
-        <h2 id="map-title">Marionette is the hands. <b>Your agent is the brain.</b></h2>
-        <p>Bring the agent you like. Marionette gives it your voice and your phone. Your agent does the thinking, and it can keep learning: new skills, your habits, your preferences.</p>
-      </div>
-
-      <div class="diagram">
-        <div class="node node--you">
-          <span class="where">you</span>
-          <h3>Say it</h3>
-          <p>Your own wake phrase, in any language. Then talk like you would to a friend.</p>
-          <blockquote>“Read me what Ana sent, and say I’ll call her tonight.”</blockquote>
-        </div>
-        <span class="wire" aria-hidden="true"></span>
-        <div class="node node--phone">
-          <span class="where">on your phone</span>
-          <h3>Marionette</h3>
-          <p>Real Android actions. Screen off, phone in your pocket.</p>
-          <ul>
-            <li>Calendar, timers and alarms</li>
-            <li>Messages and calls, confirmed first</li>
-            <li>Navigation and places</li>
-            <li>Music and notifications</li>
-            <li>Photos, and screen control as a last resort</li>
-          </ul>
-        </div>
-        <span class="wire wire--back" aria-hidden="true"></span>
-        <div class="node node--agent">
-          <span class="where">wherever it runs</span>
-          <h3>Your agent</h3>
-          <p>A self-hosted agent such as <a class="textlink" href="https://github.com/openclaw/openclaw">OpenClaw</a>, or a model from the provider you like.</p>
-          <ul>
-            <li>Research, with a short spoken answer</li>
-            <li>Email, home and servers</li>
-            <li>New skills you add over time</li>
-            <li>Remembers what you prefer</li>
-            <li>Runs on your own server</li>
-          </ul>
-        </div>
-      </div>
-      <p class="map__legend">The gold threads are the only way out. The wake phrase is detected on the phone, and nothing goes out until you speak to it.</p>
-    </div>
-  </section>
-
-  <section class="say" aria-labelledby="say-title">
-    <div class="page">
-      <h2 id="say-title">Things you can say <b>with your hands full.</b></h2>
-      <ol>
-        <li class="agent"><q>Find a ramen place in Madrid that’s open now and rated 4.5 or higher, then check if it has a vegetarian broth.</q><span><b>Phone and agent</b> · a place search, three web searches and the menu page, in 27 seconds</span></li>
-        <li><q>Text Ana that I’m running 20 minutes late.</q><span><b>Phone</b> · reads it back, sends on your yes</span></li>
-        <li><q>What did the group chat say?</q><span><b>Phone</b> · reads your notifications aloud</span></li>
-        <li><q>Put on something calm and set a timer for pasta.</q><span><b>Phone</b> · music and a 10 minute timer</span></li>
-        <li class="agent"><q>Is the home server still up? Restart it if not.</q><span><b>Agent</b> · checks, fixes, tells you</span></li>
-        <li class="agent"><q>Anything urgent in my email this morning?</q><span><b>Agent</b> · a short spoken summary</span></li>
-      </ol>
-    </div>
-  </section>
-
-  <section class="demo" aria-labelledby="demo-title">
-    <div class="page demo__grid">
+  <section class="does" id="does">
+    <div class="wrap does__in">
       <div>
-        <h2 id="demo-title">It answers over any app. <b>You see what it does.</b></h2>
-        <p>Say the wake phrase and a small card rises from the bottom. The bars move with your voice, a gold light runs around the edge while it works, and before it sends anything it asks you. Say yes or no, or tap.</p>
+        <h2>Try saying something.</h2>
+        <p class="lede">Tap a phrase. It answers on top of any app, with this same light.</p>
+        <ul class="lines">
+          <li><button type="button" data-say="0"><q>Tell Ana I’m running twenty minutes late.</q></button></li>
+          <li><button type="button" data-say="1"><q>Find an open pharmacy on my way home.</q></button></li>
+          <li><button type="button" data-say="2"><q>Set ten minutes for the pasta.</q></button></li>
+          <li><button type="button" data-say="3"><q>Is the home server still up?</q></button></li>
+        </ul>
       </div>
-      <video class="demo__video" src="img/overlay.mp4" poster="img/overlay-poster.webp" width="540" height="1214" autoplay muted loop playsinline preload="metadata" aria-label="A voice turn: listening, a confirmation to send a message, and the answer."></video>
+      <dl class="can">
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-msg"/></svg>Messages</dt><dd>SMS, WhatsApp and other chats. It reads the text to you before it sends.</dd></div>
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cal"/></svg>Calendar</dt><dd>Checks, creates, moves and deletes events.</dd></div>
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin"/></svg>Places and routes</dt><dd>Searches near you or along your way, and navigates.</dd></div>
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-time"/></svg>Alarms and timers</dt><dd>Timers, alarms and actions for later.</dd></div>
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg>Notifications</dt><dd>Reads them aloud, replies and presses their buttons.</dd></div>
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-note"/></svg>Music and settings</dt><dd>Plays music, turns up the volume, switches on the flashlight.</dd></div>
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-term"/></svg>Long tasks</dt><dd>Your agent works in the background and tells you when it finishes.</dd></div>
+        <div><dt><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg>Other apps</dt><dd>Taps and types for you. Only if you switch it on.</dd></div>
+      </dl>
     </div>
   </section>
 
-  <section class="yours" aria-labelledby="yours-title">
-    <div class="page">
-      <h2 id="yours-title">Not a fixed assistant. <b>One that grows with you.</b></h2>
-      <p class="yours__lede">Most assistants ship as they are and stay that way. Marionette starts simple and improves with each small correction you make.</p>
-      <div class="yours__grid">
-        <div>
-          <h3>It learns your voice</h3>
-          <ul>
-            <li>Train your wake phrase with your own voice, close up and across the room.</li>
-            <li>A false wake? Mark it with one tap so it stops happening.</li>
-            <li>Read a short text in your normal voice. It learns what is not the wake phrase.</li>
-            <li>Review what woke it, and keep it sharp.</li>
-          </ul>
+  <section class="ways" id="ways">
+    <div class="wrap">
+      <h2>You decide what leaves your phone.</h2>
+      <p class="lede">An assistant hears, thinks and speaks. In Marionette, each part runs where you want. Start from a combination and change anything.</p>
+      <div class="presets" role="group" aria-label="Combinations">
+        <button type="button" data-set="android,android,provider">Easiest</button>
+        <button type="button" data-set="parakeet,phonon,lan">Most private</button>
+        <button type="button" data-set="cloud,phonon,claw">Most capable</button>
+      </div>
+      <div class="board">
+        <div class="picks">
+          <fieldset><legend><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ear"/></svg>Hear</legend><div class="seg"><label><input type="radio" name="stt" value="android" checked><span>Android</span></label><label><input type="radio" name="stt" value="parakeet"><span>Parakeet</span></label><label><input type="radio" name="stt" value="cloud"><span>Cloud</span></label></div><p class="where"></p></fieldset>
+          <fieldset><legend><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-brain"/></svg>Think</legend><div class="seg"><label><input type="radio" name="llm" value="provider" checked><span>Provider</span></label><label><input type="radio" name="llm" value="claw"><span>OpenClaw</span></label><label><input type="radio" name="llm" value="lan"><span>Local model</span></label></div><p class="where"></p></fieldset>
+          <fieldset><legend><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-voice"/></svg>Speak</legend><div class="seg"><label><input type="radio" name="tts" value="android" checked><span>Android</span></label><label><input type="radio" name="tts" value="phonon"><span>Phonon</span></label><label><input type="radio" name="tts" value="cloud"><span>Cloud</span></label></div><p class="where"></p></fieldset>
         </div>
-        <div>
-          <h3>Your agent learns too</h3>
-          <ul>
-            <li>Bring the agent you like, and change it whenever you want.</li>
-            <li>A self-hosted agent learns new skills and remembers your preferences, on your own server.</li>
-            <li>Pick the model and how hard it thinks, per chat.</li>
-            <li>With a plain model, edit its instructions in plain words.</li>
-          </ul>
+        <div class="zones">
+          <div class="zone z-phone"><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-phone"/></svg>Your phone</h3><p>Always here: your wake phrase, the tools and your keys.</p><div class="slot" data-zone="phone"></div></div>
+          <div class="zone z-home"><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg>Your home or server</h3><div class="slot" data-zone="home"></div></div>
+          <div class="zone z-cloud"><h3><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cloud"/></svg>The cloud</h3><div class="slot" data-zone="cloud"></div></div>
+        </div>
+      </div>
+      <dl class="sum" aria-live="polite">
+        <div><dt>What leaves</dt><dd id="s-out"></dd></div>
+        <div><dt>What you need</dt><dd id="s-need"></dd></div>
+        <div><dt>What you pay</dt><dd id="s-pay"></dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="day" id="day">
+    <div class="day__stick">
+      <div class="sky" aria-hidden="true"><i class="s-dusk"></i><i class="s-night"></i><i class="sun" id="sun"><b></b></i><i class="moon" id="moon"></i></div>
+      <div class="wrap day__in">
+        <p class="clock" aria-hidden="true"><span id="clock">07:40</span></p>
+        <div class="scenes">
+          <article class="on"><h3><q>What do I have today?</q></h3><p>In the kitchen, with coffee. It tells you in one sentence, and you do not touch the phone.</p>
+            <div class="card"><header><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cal"/></svg>Today</header><p><b>10:30</b> Dentist</p><p><b>17:00</b> Pick up Leo</p></div></article>
+          <article><h3><q>An open pharmacy on my way.</q></h3><p>In the car, heading home. It searches along your route and takes you there if you say yes.</p>
+            <div class="card"><header><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin"/></svg>On your route</header><p><b>Bridge Pharmacy</b><br>4 min away · open until 22:00</p></div></article>
+          <article><h3><q>Fix the server and tell me tomorrow.</q></h3><p>From bed. Your agent works, and in your quiet hours the microphone and the connection stay closed.</p>
+            <div class="card"><header><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-moon"/></svg>Quiet until 9:00</header><p>Server fixed</p><p class="dim">Waiting for you in the morning</p></div></article>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="setup" aria-labelledby="setup-title">
-    <div class="page">
-      <h2 id="setup-title">A few minutes to set up. <b>Then just talk.</b></h2>
-      <ol class="steps">
-        <li><span class="n">1</span><h3>Install the app</h3><p>From GitHub. No store, no account, no Marionette server.</p></li>
-        <li><span class="n">2</span><h3>Bring your agent</h3><p>Connect your OpenClaw agent, or paste a key for the model you like. The setup checks that it works before you leave.</p></li>
-        <li><span class="n">3</span><h3>Teach it your voice</h3><p>Any words, any language. Say your phrase a few times. It gets better from there.</p></li>
-      </ol>
+  <section class="ear" id="voice">
+    <div class="wrap ear__in">
+      <div>
+        <h2>It learns your voice. <b>And your corrections.</b></h2>
+        <p class="lede">Each time you record your phrase, it recognizes you better. Each time you mark a false wake, it learns not to wake there. It all happens on your phone.</p>
+        <div class="tools"><button type="button" class="tool on" data-ink="me"><i class="dot me"></i>My phrase</button><button type="button" class="tool" data-ink="no"><i class="dot no"></i>Not me</button><button type="button" class="tool plain" data-ink="clear">Start over</button></div>
+        <p class="fine" id="earnote"></p>
+      </div>
+      <canvas id="ear" role="img" aria-label="Interactive map: your recordings widen the area that wakes the assistant, and false wakes trim it"></canvas>
+    </div>
+  </section>
 
-      <details class="why install" id="install">
-        <summary>How to install the APK</summary>
-        <ol>
-          <li>Open this page on your phone and tap <b>Download the APK</b>.</li>
-          <li>Open the downloaded file. If Android asks, allow your browser to install apps.</li>
-          <li>If Play Protect warns about an unknown app, tap <b>More details</b>, then <b>Install anyway</b>. The code is public and you can build it yourself.</li>
-          <li>Open Marionette and follow the setup.</li>
-          <li>To allow accessibility or notification access, Android may say the setting is restricted. Open <b>Settings, Apps, Marionette</b>, tap the menu at the top, choose <b>Allow restricted settings</b>, and try again.</li>
-          <li>Marionette tells you when a new version is out. Install it over the old one: your setup stays.</li>
+  <section class="install" id="install">
+    <div class="wrap install__in">
+      <div>
+        <h2>Ready in a few minutes.</h2>
+        <ol class="todo">
+          <li><b>Install the app.</b> From GitHub. No store and no account.</li>
+          <li><b>Choose who thinks.</b> The app checks that it works before you go on.</li>
+          <li><b>Teach it your phrase.</b> Any words you like, in any language.</li>
         </ol>
-      </details>
-
-      <div class="trust">
-        <h3>Open. Private. Yours.</h3>
-        <div>
-          <p>The wake phrase runs on your phone. Marionette talks directly to the agent you choose, with no middleman and no subscription. Your keys stay encrypted on your phone.</p>
-          <p>Speech recognition and the voice can run on your phone too. Download Parakeet and Phonon once, and your voice is transcribed and spoken offline, for free.</p>
-          <p>Every tool, permission and confirmation is a switch. Screen control stays off until you turn it on.</p>
-          <p>The code is public domain under the <a class="textlink" href="https://github.com/zlotny/marionette/blob/main/LICENSE">Unlicense</a>. Read it, fork it, change it.</p>
-          <p class="providers">Works with OpenClaw, Anthropic, OpenAI, Google Gemini, OpenRouter, and any OpenAI-compatible API.</p>
-        </div>
+        <div class="cta"><a class="btn" href="https://github.com/zlotny/marionette/releases/latest/download/marionette.apk"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg>Download the APK</a><a class="btn ghost" href="https://github.com/zlotny/marionette">See the code</a></div>
+        <p class="fine">Version <span data-release="version">1.9.0</span> · <span data-release="size">67</span> MB · Android 10+ · ARM 64</p>
+      </div>
+      <div class="faq">
+        <details><summary>Why is it not on Google Play?</summary><p>To act for you, it needs permissions that Google Play restricts: sending texts, seeing your apps, operating other apps and using your location in the background. Here you get all of them, and you decide which ones to switch on.</p></details>
+        <details><summary>Does it listen all the time?</summary><p>The phone waits for your wake phrase, and it does that offline. Nothing leaves until you say it.</p></details>
+        <details><summary>What if I lose signal halfway?</summary><p>It reconnects by itself and continues where it was. Anything you type in the meantime goes out later.</p></details>
+        <details><summary>Which languages does it speak?</summary><p>The app is in English and Spanish. You can speak to it in more than one language.</p></details>
       </div>
     </div>
   </section>
 </main>
 
-<footer class="close" id="download">
-  <div class="strands" aria-hidden="true"></div>
-  <div class="page">
-    <h2>Your assistant.<br><b>Your way.</b></h2>
-    <div class="close__cta">
-      <a class="btn btn-fill" href="https://github.com/zlotny/marionette/releases/latest/download/marionette.apk">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
-        Download the APK
-      </a>
-      <a class="btn btn-line" href="https://github.com/zlotny/marionette">Source on GitHub</a>
-    </div>
-    <div class="close__foot">
-      <span>Marionette <span data-release="version">1.7.0</span> · Public domain</span>
-      <nav class="close__links" aria-label="Project">
-        <a class="textlink" href="https://github.com/zlotny/marionette/releases">Releases</a>
-        <a class="textlink" href="https://github.com/zlotny/marionette">Source</a>
-        <a class="textlink" href="https://github.com/zlotny/marionette/issues">Report an issue</a>
-        <a class="textlink" href="privacy.html">Privacy</a>
-        <a class="textlink" href="es/" hreflang="es" lang="es">Español</a>
-      </nav>
-    </div>
-  </div>
+<footer class="end wrap">
+  <p>Marionette <span><span data-release="short">1.9</span> · Public domain</span></p>
+  <nav><a href="https://github.com/zlotny/marionette/releases">Releases</a><a href="https://github.com/zlotny/marionette">Code</a><a href="https://github.com/zlotny/marionette/issues">Report a problem</a><a href="privacy.html">Privacy</a><a href="es/" hreflang="es" lang="es">Español</a></nav>
 </footer>
 
+<div class="over" id="over" aria-live="polite">
+  <canvas id="light" aria-hidden="true"></canvas>
+  <div class="over__fog"></div>
+  <div class="over__in">
+    <p class="over__label" id="olabel"></p>
+    <p class="over__say" id="osay"></p>
+    <ul class="over__steps" id="osteps"></ul>
+    <p class="over__reply" id="oreply"></p>
+    <div class="over__btns">
+      <button type="button" class="round big" id="oclose" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <div id="oyn"><button type="button" class="btn no" id="ono">No</button><button type="button" class="btn yes" id="oyes">Yes</button></div>
+    </div>
+  </div>
+</div>
+<script src="text.en.js"></script>
+<script src="light.js"></script>
 <script src="main.js"></script>
 </body>
 </html>

@@ -36,4 +36,14 @@ class StopTextTest {
         assertFalse(StopText.contains("un texto largo para poder probar", labels, emptyList()))
         assertFalse(StopText.contains("", labels, emptyList()))
     }
+
+    @Test
+    fun containsToleratesTranscriptionErrors() {
+        val labels = listOf("Hey Marionette")
+        assertTrue(StopText.contains("Hey Marjonet. Hey Marjonet.", labels, emptyList()))
+        assertTrue(StopText.contains("Ei, marionet", labels, emptyList()))
+        assertTrue(StopText.contains("Marionette.", labels, emptyList()))
+        assertFalse(StopText.contains("Y la gente de Marte", labels, emptyList()))
+        assertFalse(StopText.contains("limpia parabrisas", listOf("para"), emptyList()))
+    }
 }

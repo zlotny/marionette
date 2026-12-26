@@ -1,5 +1,14 @@
 package dev.marionette.ui.home
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.marionette.MarionetteApp
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.platform.LocalContext
 import dev.marionette.ui.withTap
 import android.text.format.DateUtils
@@ -144,7 +153,6 @@ fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions, voice
     val (voiceChats, textChats) = remember(unpinned) { unpinned.partition { it.voice } }
     val groups = listOf(ChatKind.TEXT to textChats, ChatKind.VOICE to voiceChats).let { if (voiceFirst) it.reversed() else it }
 
-    var menu by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
         SearchBox(query, onQuery = { query = it }, Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp))
@@ -312,18 +320,14 @@ fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions, voice
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 8.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilledTonalIconButton(
-                    onClick = withTap { menu = !menu },
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(56.dp),
+                FilledTonalButton(
+                    onClick = withTap(action = actions.onSettings),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 56.dp),
                 ) {
-                    AnimatedContent(
-                        menu,
-                        transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.5f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.5f)) },
-                        label = "menuIcon",
-                    ) { on ->
-                        Icon(if (on) Icons.Rounded.Close else Icons.Rounded.Apps, stringResource(R.string.drawer_more))
-                    }
+                    Icon(Icons.Rounded.Settings, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_title))
                 }
                 Spacer(Modifier.weight(1f))
                 ExtendedFloatingActionButton(
@@ -334,23 +338,6 @@ fun ChatDrawer(chats: List<Chat>, currentId: String, actions: ChatActions, voice
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
                 )
-            }
-        }
-    }
-    AnimatedVisibility(
-        menu && style.actionsBottom,
-        enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
-        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
-        modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 12.dp, bottom = 80.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MenuAction(Icons.Rounded.Settings, stringResource(R.string.settings_title)) {
-                menu = false
-                actions.onSettings()
-            }
-            MenuAction(Icons.Rounded.History, stringResource(R.string.activity_title)) {
-                menu = false
-                actions.onActivity()
             }
         }
     }
@@ -519,6 +506,15 @@ private fun ChatItem(chat: Chat, selected: Boolean, onOpen: () -> Unit, onPin: (
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            val working by remember(chat.id) { MarionetteApp.graph.agent.busyChats.map { chat.id in it }.distinctUntilChanged() }.collectAsStateWithLifecycle(chat.id in MarionetteApp.graph.agent.busyChats.value)
+            val workingLabel = stringResource(R.string.chat_working)
+            val unreadLabel = stringResource(R.string.chat_unread)
+            AnimatedContent(if (working) 2 else if (chat.unread && !selected) 1 else 0, label = "state") { state ->
+                when (state) {
+                    2 -> Box(Modifier.padding(start = 8.dp).semantics { contentDescription = workingLabel }) { WorkingRing() }
+                    1 -> Box(Modifier.padding(start = 8.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape).semantics { contentDescription = unreadLabel })
+                }
             }
             Box {
                 IconButton(onClick = withTap { menu = true }, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.MoreVert, stringResource(R.string.chat_options)) }

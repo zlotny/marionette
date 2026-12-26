@@ -6,7 +6,8 @@ import org.junit.Test
 class NarrationTest {
     private val spoken = mutableListOf<String>()
     private val shown = mutableListOf<String>()
-    private val narration = Narration({ spoken += it }) { shown += unspoken() }
+    private var now = 0L
+    private val narration = Narration({ spoken += it }, { now }) { shown += unspoken() }
 
     @Test
     fun speaksTextThatStreamsWhileAServerToolRuns() {
@@ -17,6 +18,25 @@ class NarrationTest {
         narration.append("\n\nCuesta cuarenta euros.")
         assertEquals(1, spoken.size)
         assertEquals("Cuesta cuarenta euros.", narration.withoutSpoken("Busco el precio.\n\nCuesta cuarenta euros."))
+    }
+
+    @Test
+    fun keepsTheAnswerWhenTheToolEndEventIsLate() {
+        narration.append("Miro el disco.")
+        narration.tool("t1", running = true)
+        now = 3_000
+        narration.append("\n\nEl disco está lleno. Bórralo.")
+        narration.tool("t1", running = true)
+        assertEquals(listOf("Miro el disco."), spoken)
+        assertEquals("El disco está lleno. Bórralo.", narration.withoutSpoken("Miro el disco.\n\nEl disco está lleno. Bórralo."))
+    }
+
+    @Test
+    fun remembersTheLastSpokenText() {
+        narration.append("El disco está lleno.")
+        narration.tool("t1", running = true)
+        assertEquals("", narration.withoutSpoken("El disco está lleno."))
+        assertEquals("El disco está lleno.", narration.lastSpoken())
     }
 
     @Test
@@ -47,7 +67,7 @@ class NarrationTest {
     @Test(timeout = 10_000)
     fun callbacksNeverRunUnderTheNarrationLock() {
         val store = Any()
-        val narration = Narration({ synchronized(store) { } }) { synchronized(store) { unspoken() } }
+        val narration = Narration({ synchronized(store) { } }, { 0L }) { synchronized(store) { unspoken() } }
         val writer = Thread {
             repeat(20_000) { i ->
                 narration.tool("t", running = i % 2 == 0)

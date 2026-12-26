@@ -228,6 +228,7 @@ private fun ApiSetup(form: BackendForm, actions: BackendActions, compact: Boolea
             value = form.baseUrl,
             onValueChange = actions.onBaseUrl,
             label = { Text(stringResource(R.string.backend_base_url)) },
+            placeholder = { Text(stringResource(if (form.provider == Provider.CUSTOM) R.string.backend_base_url_example else R.string.backend_base_url_example_gateway)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
@@ -410,6 +411,8 @@ private fun GatewayStatus(check: GatewayCheck?, host: String) {
     when (check) {
         is GatewayCheck.Unreachable -> StatusCard(false, stringResource(R.string.gateway_unreachable_title), stringResource(R.string.gateway_unreachable_body, host))
         GatewayCheck.NotGateway -> StatusCard(false, stringResource(R.string.gateway_not_gateway_title), stringResource(R.string.gateway_not_gateway_body, host))
+        is GatewayCheck.Unhealthy -> StatusCard(false, stringResource(R.string.gateway_unhealthy_title), stringResource(R.string.gateway_unhealthy_body, host, check.status))
+        is GatewayCheck.Insecure -> StatusCard(false, stringResource(R.string.gateway_insecure_title), stringResource(R.string.gateway_insecure_body, host, check.message))
         GatewayCheck.NeedsSecret -> StatusCard(null, stringResource(R.string.gateway_needs_secret_title), stringResource(R.string.gateway_needs_secret_body))
         GatewayCheck.Rejected -> StatusCard(false, stringResource(R.string.gateway_rejected_title), stringResource(R.string.gateway_rejected_body))
         GatewayCheck.RateLimited -> StatusCard(false, stringResource(R.string.gateway_rate_limited_title), stringResource(R.string.gateway_rate_limited_body))
@@ -467,7 +470,7 @@ internal fun TestSection(form: BackendForm, actions: BackendActions, primary: Bo
                 if (testing) {
                     LoadingIndicator(Modifier.size(24.dp), color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer)
                     Spacer(Modifier.size(8.dp))
-                    Text(stringResource(R.string.backend_testing))
+                    Text(stringResource(R.string.backend_test_cancel))
                 } else {
                     Text(stringResource(R.string.backend_test))
                 }
@@ -475,9 +478,9 @@ internal fun TestSection(form: BackendForm, actions: BackendActions, primary: Bo
         }
     }
     if (primary) {
-        Button(onClick = actions.onTest, enabled = form.canTest && !form.testing, modifier = Modifier.fillMaxWidth(), content = label)
+        Button(onClick = actions.onTest, enabled = form.canTest || form.testing, modifier = Modifier.fillMaxWidth(), content = label)
     } else {
-        FilledTonalButton(onClick = actions.onTest, enabled = form.canTest && !form.testing, modifier = Modifier.fillMaxWidth(), content = label)
+        FilledTonalButton(onClick = actions.onTest, enabled = form.canTest || form.testing, modifier = Modifier.fillMaxWidth(), content = label)
     }
     var shownProbe by remember { mutableStateOf(form.probe) }
     if (form.probe != null) shownProbe = form.probe
@@ -574,6 +577,7 @@ private fun ProbeCard(result: ProbeResult) {
         is ProbeResult.Passed -> StatusCard(true, stringResource(R.string.backend_test_passed), stringResource(R.string.backend_test_passed_detail, result.latencyMillis / 1000.0))
         is ProbeResult.NoToolCall -> StatusCard(false, stringResource(R.string.backend_test_no_tools), stringResource(R.string.backend_test_no_tools_detail))
         is ProbeResult.Failed -> StatusCard(false, stringResource(R.string.backend_test_failed), result.message)
+        is ProbeResult.TimedOut -> StatusCard(false, stringResource(R.string.backend_test_failed), stringResource(R.string.backend_test_timeout, result.seconds))
     }
 }
 

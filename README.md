@@ -3,8 +3,8 @@
 <h1 align="center">Marionette</h1>
 
 <p align="center">
-  <b>Starts simple. Gets better with you.</b><br>
-  A hands-free voice assistant for Android that learns your voice, works with the agent you choose, and improves every time you correct it.
+  <b>Say it. It’s done.</b><br>
+  A hands-free voice assistant for Android that sends the message, starts the route and saves the appointment, with your phone in your pocket. You choose who does the thinking and what leaves the phone.
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="site/img/app-dark.webp">
-    <img src="site/img/app-light.webp" width="300" alt="Marionette chat: the agent finds a ramen place in Madrid that is open now, checks the menu online, and shows the menu link">
+    <img src="site/img/app-light.webp" width="300" alt="Marionette chat: the agent reads the calendar and shows two places for dinner, each with a button that starts the route">
   </picture>
 </p>
 
@@ -104,7 +104,7 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 ./gradlew :app:testDebugUnitTest
 ```
 
-`fetch-deps.sh` downloads the wake word and voice activity models. They are not in the repo.
+`fetch-deps.sh` downloads the openWakeWord mel model and the voice activity model. The two wake word models in `app/src/main/assets/wake/` are in the repo; `tools/wake_stream_model.py` and `tools/wake_encoder_model.py` build them from the original models.
 
 | Path | Content |
 | --- | --- |
@@ -119,4 +119,4 @@ Bug reports and ideas: [GitHub issues](https://github.com/zlotny/marionette/issu
 
 ## License
 
-Public domain under the [Unlicense](LICENSE). Bundled libraries and models keep their own licenses, including [ONNX Runtime](https://github.com/microsoft/onnxruntime), [Silero VAD](https://github.com/snakers4/silero-vad), [openWakeWord](https://github.com/dscripka/openWakeWord) feature models, [xn-ptts](https://github.com/gradium-ai/xn-ptts), JNA, AndroidX, OkHttp and Tink. Optional downloads: [Parakeet TDT 0.6B v3 Ultra](https://huggingface.co/moondream/parakeet-ultra) (NVIDIA and Moondream, CC BY 4.0) and [Phonon 40m multilingual](https://huggingface.co/gradium/phonon-40m-multilingual) ([Gradium](https://gradium.ai), CC BY-NC 4.0, non-commercial use only).
+Public domain under the [Unlicense](LICENSE). Bundled libraries and models keep their own licenses, including [ONNX Runtime](https://github.com/microsoft/onnxruntime), [Silero VAD](https://github.com/snakers4/silero-vad), [openWakeWord](https://github.com/dscripka/openWakeWord) feature models, the [LiveKit WakeWord](https://github.com/livekit/livekit-wakeword) encoder, [xn-ptts](https://github.com/gradium-ai/xn-ptts), JNA, AndroidX, OkHttp and Tink. Optional downloads: [Parakeet TDT 0.6B v3 Ultra](https://huggingface.co/moondream/parakeet-ultra) (NVIDIA and Moondream, CC BY 4.0) and [Phonon 40m multilingual](https://huggingface.co/gradium/phonon-40m-multilingual) ([Gradium](https://gradium.ai), CC BY-NC 4.0, non-commercial use only).

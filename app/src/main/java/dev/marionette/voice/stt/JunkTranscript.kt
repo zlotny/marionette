@@ -1,5 +1,6 @@
 package dev.marionette.voice.stt
 
+import dev.marionette.voice.YesNo
 import dev.marionette.voice.wake.StopText
 
 object JunkTranscript {
@@ -21,9 +22,15 @@ object JunkTranscript {
         return joined in ALONE || HALLUCINATIONS.any { it in joined }
     }
 
+    fun isNoise(text: String, languages: List<String>): Boolean {
+        if (StopText.words(text).isEmpty()) return true
+        return isHallucination(text) || TranscriptScript.foreign(text, languages)
+    }
+
     fun isJunk(text: String, languages: List<String>): Boolean {
         val words = StopText.words(text)
         if (words.isEmpty()) return true
+        if (YesNo.isBare(text) && YesNo.parse(text) != null) return false
         if (words.sumOf { it.length } < MIN_LETTERS) return true
         if (words.all { it in FILLERS }) return true
         if (isHallucination(text)) return true

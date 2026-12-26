@@ -1,5 +1,7 @@
 package dev.marionette.tools
 
+import android.media.AudioManager
+import dev.marionette.audio.CallModes
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.os.Build
@@ -37,7 +39,10 @@ private const val EMPTY_RETRY_MILLIS = 250L
 
 private suspend fun screenGuard(ctx: ToolContext): Pair<MarionetteAccessibilityService?, JsonObject?> {
     val service = MarionetteAccessibilityService.instance
-        ?: return null to ToolResults.error("missing_permission", "Screen control is off. Ask the user to enable the Marionette accessibility service in Marionette settings.")
+        ?: return null to Access.screenMissing(ctx.context)
+    if (ctx.context.getSystemService(AudioManager::class.java).mode in CallModes.PHONE) {
+        return null to ToolResults.error("in_call", "A phone call is ringing or active, so the screen is not touched now. Tell the user to ask again after the call.")
+    }
     if (AssistantSession.hideShown()) {
         delay(GUARD_POLL_MILLIS)
         withTimeoutOrNull(OVERLAY_SETTLE_MILLIS) { while (service.foregroundPackage() == ctx.context.packageName) delay(GUARD_POLL_MILLIS) }

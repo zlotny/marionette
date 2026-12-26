@@ -15,9 +15,11 @@ data class ToolSpec(val name: String, val description: String, val parameters: J
 
 data class Usage(val inputTokens: Int, val outputTokens: Int)
 
-data class LlmReply(val text: String, val toolCalls: List<ToolCall>, val usage: Usage?, val native: List<JsonObject> = emptyList(), val stopReason: String? = null)
+data class LlmReply(val text: String, val toolCalls: List<ToolCall>, val usage: Usage?, val native: List<JsonObject> = emptyList(), val stopReason: String? = null, val runId: String? = null)
 
-class LlmException(val status: Int?, message: String, val retryAfterSeconds: Long? = null) : Exception(message)
+class LlmException(val status: Int?, message: String, val retryAfterSeconds: Long? = null, val code: String? = null) : Exception(message) {
+    val reason: String get() = listOfNotNull(code, message).joinToString(" ").lowercase()
+}
 
 class StreamCut : IOException("The reply stream ended before it finished")
 
@@ -29,6 +31,7 @@ interface LlmBackend {
         noTools: Boolean = false,
         onAccepted: () -> Unit = {},
         onUpload: (written: Long, total: Long) -> Unit = { _, _ -> },
+        onRun: (String) -> Unit = {},
         onText: (String) -> Unit = {},
     ): LlmReply
 

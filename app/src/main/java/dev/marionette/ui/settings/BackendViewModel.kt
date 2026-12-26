@@ -1,5 +1,6 @@
 package dev.marionette.ui.settings
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.marionette.MarionetteApp
@@ -20,8 +21,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface PairState {
     data object Unpaired : PairState
@@ -60,18 +64,29 @@ data class BackendForm(
     val passed get() = probe is ProbeResult.Passed
 }
 
-class BackendViewModel : ViewModel() {
+class BackendViewModel(private val handle: SavedStateHandle) : ViewModel() {
     private val settings = MarionetteApp.graph.settings
     private val drafts = mutableMapOf<Provider, BackendForm>()
     private var modelsJob: Job? = null
     private var checkJob: Job? = null
     private var pairJob: Job? = null
 
-    private val _form = MutableStateFlow(saved(settings.current.provider))
+    private val _form = MutableStateFlow(restored() ?: saved(settings.current.provider))
     val form: StateFlow<BackendForm> = _form.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            _form.map { listOf(it.provider.name, it.baseUrl, it.apiKey, it.model) }.distinctUntilChanged().collect { draft ->
+                DRAFT_KEYS.zip(draft).forEach { (key, value) -> handle[key] = value }
+            }
+        }
         if (_form.value.isGateway && _form.value.baseUrl.isNotBlank()) checkGateway()
+    }
+
+    private fun restored(): BackendForm? {
+        val (provider, baseUrl, apiKey, model) = DRAFT_KEYS.map { handle.get<String>(it) ?: return null }
+        val form = saved(Provider.of(provider)).copy(baseUrl = baseUrl, apiKey = apiKey, model = model)
+        return form.copy(pairing = pairState(form.gatewayUrl))
     }
 
     private fun saved(provider: Provider): BackendForm {
@@ -220,12 +235,20 @@ class BackendViewModel : ViewModel() {
         }
     }
 
+    private var testJob: Job? = null
+
     fun test() {
         val form = _form.value
+        if (form.testing) {
+            testJob?.cancel()
+            _form.update { it.copy(testing = false) }
+            return
+        }
         if (!form.canTest) return
         _form.update { it.copy(testing = true, probe = null) }
-        viewModelScope.launch {
-            val result = BackendProbe.run(BackendFactory.create(form.config))
+        testJob = viewModelScope.launch {
+            val result = withTimeoutOrNull(TEST_TIMEOUT_MILLIS) { BackendProbe.run(BackendFactory.create(form.config)) }
+                ?: ProbeResult.TimedOut(TEST_TIMEOUT_MILLIS / 1000)
             val unchanged = _form.value.config == form.config
             _form.update { it.copy(testing = false, probe = result.takeIf { unchanged }) }
             if (result is ProbeResult.Passed && unchanged) save()
@@ -253,5 +276,7 @@ class BackendViewModel : ViewModel() {
         const val KEY_DEBOUNCE_MILLIS = 700L
         const val PAIR_POLL_MILLIS = 3_000L
         const val PAIR_ATTEMPTS = 100
+        const val TEST_TIMEOUT_MILLIS = 30_000L
+        val DRAFT_KEYS = listOf("draft_provider", "draft_base_url", "draft_api_key", "draft_model")
     }
 }

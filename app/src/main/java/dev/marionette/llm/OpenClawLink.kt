@@ -8,12 +8,16 @@ import dev.marionette.core.boolean
 import dev.marionette.core.obj
 import dev.marionette.core.parseObject
 import dev.marionette.core.string
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -61,7 +65,8 @@ sealed interface LinkResult {
 
 sealed interface LinkEvent {
     data class Progress(val text: String) : LinkEvent
-    data class Tool(val id: String, val name: String, val summary: String, val done: Boolean, val failed: Boolean) : LinkEvent
+    data class Tool(val id: String, val name: String, val summary: String, val done: Boolean, val failed: Boolean, val millis: Long? = null) : LinkEvent
+    data class ToolData(val id: String, val args: JsonObject?, val result: String?, val exitCode: Int? = null) : LinkEvent
 }
 
 data class BackgroundReply(val sessionKey: String, val runId: String, val text: String, val at: Long) {
@@ -70,13 +75,36 @@ data class BackgroundReply(val sessionKey: String, val runId: String, val text: 
 
 class LinkException(val result: LinkResult) : IOException(result.toString())
 
-data class GatewayModel(val ref: String, val name: String, val thinking: List<Thinking>)
+@Serializable
+data class GatewayModel(val ref: String, val name: String, val thinking: List<Thinking>, val defaultThinking: String = "")
+
+@Serializable
+data class AgentDefault(val model: String, val thinking: String = "")
+
+sealed interface RunOutcome {
+    data object Running : RunOutcome
+    data class Finished(val reply: LlmReply) : RunOutcome
+    data object Stopped : RunOutcome
+    data object Missing : RunOutcome
+}
+
+data class SentRequest(val run: String?, val tail: String, val at: Long, val pastRuns: Set<String> = emptySet())
 
 object OpenClawLink {
     const val READ = "operator.read"
     const val USER_KEY_PREFIX = "openai-user:"
     private const val HTTP_RUN_PREFIX = "chatcmpl_"
     private const val HISTORY_LIMIT = 30
+    private const val YIELD_TOOL = "sessions_yield"
+    private const val OUTCOME_LIMIT = 100
+    private const val SETTLE_POLL_MILLIS = 2_000L
+    private const val CLOCK_SKEW_MILLIS = 5 * 60_000L
+    private const val DELEGATED = "delegated to client"
+    private val ENDED = setOf("stop", "length", "end_turn")
+    private val SPACES = Regex("\\s+")
+    private const val TOOL_EVENT = "session.tool"
+    private const val SUBSCRIBE_RETRIES = 5
+    private const val SUBSCRIBE_RETRY_MILLIS = 200L
     const val WRITE = "operator.write"
     val PAIR_SCOPES = listOf(READ, WRITE)
     private const val CLIENT_ID = "cli"
@@ -85,6 +113,8 @@ object OpenClawLink {
     private const val PLATFORM = "android"
     private const val PROTOCOL = 4
     private const val HANDSHAKE_MILLIS = 10_000L
+    private const val TICK_MILLIS = 30_000L
+    private const val MISSED_TICKS = 3
     private val OUTDATED_TOKEN_CODES = setOf("AUTH_SCOPE_MISMATCH", "AUTH_DEVICE_TOKEN_MISMATCH")
 
     fun socketUrl(baseUrl: String): String = OpenClawGateway.root(baseUrl).let {
@@ -137,13 +167,18 @@ object OpenClawLink {
         return LinkResult.Failed(error?.string("message") ?: "connect failed")
     }
 
+    fun tickMillis(hello: JsonObject): Long? = hello["payload"].obj()?.get("policy").obj()?.long("tickIntervalMs")?.takeIf { it > 0 }
+
     fun event(frame: JsonObject, key: String? = null): LinkEvent? {
-        if (frame.string("type") != "event" || frame.string("event") != "agent") return null
+        if (frame.string("type") != "event") return null
+        val name = frame.string("event")
+        if (name != "agent" && name != TOOL_EVENT) return null
         val payload = frame["payload"].obj() ?: return null
         val from = payload.string("sessionKey")
         if (key != null && from != null && !from.endsWith(key)) return null
-        if (payload.string("stream") != "item") return null
         val data = payload["data"].obj() ?: return null
+        if (name == TOOL_EVENT) return if (key != null && from == null) null else toolData(data)
+        if (payload.string("stream") != "item") return null
         val phase = data.string("phase")
         return when (data.string("kind")) {
             "preamble" -> data.string("progressText")?.trim()?.takeIf { it.isNotEmpty() && phase == "end" }?.let { LinkEvent.Progress(it) }
@@ -152,10 +187,25 @@ object OpenClawLink {
                 val name = data.string("name") ?: return null
                 val summary = data.string("meta")?.removePrefix("for ")?.trim('"', ' ') ?: data.string("title").orEmpty()
                 val status = data.string("status")
-                LinkEvent.Tool(id, name, summary, done = phase == "end", failed = status == "failed" || status == "error")
+                val millis = data.long("endedAt")?.let { end -> data.long("startedAt")?.let { end - it } }
+                LinkEvent.Tool(id, name, summary, done = phase == "end", failed = status == "failed" || status == "error", millis = millis)
             }
             else -> null
         }
+    }
+
+    private fun toolData(data: JsonObject): LinkEvent.ToolData? {
+        val id = data.string("toolCallId") ?: return null
+        val args = data["args"].obj()?.takeIf { it.isNotEmpty() }
+        val output = data["result"].obj()?.takeIf { data.string("phase") == "result" }
+        val result = output?.let { messageText(it).ifEmpty { it["details"].obj()?.toString() } }
+        val exitCode = output?.takeIf { data.boolean("isError") != true }?.let(::exitCode)
+        return if (args == null && result == null) null else LinkEvent.ToolData(id, args, result, exitCode)
+    }
+
+    private fun exitCode(output: JsonObject): Int? {
+        val details = output["details"].obj()?.takeIf { it.string("status") == "completed" } ?: return null
+        return details.long("exitCode")?.toInt()?.takeIf { it != 0 }
     }
 
     fun backgroundReply(frame: JsonObject): BackgroundReply? {
@@ -200,7 +250,7 @@ object OpenClawLink {
         users: Flow<Set<String>>,
         onReady: (LinkResult.Paired) -> Unit,
         onReply: suspend (BackgroundReply) -> Unit,
-        client: OkHttpClient = Http.client,
+        client: OkHttpClient = Http.quiet,
     ) {
         Connection.open(socketUrl(baseUrl), client).use { connection ->
             val result = connection.handshake(identity, "", token)
@@ -223,7 +273,7 @@ object OpenClawLink {
                     }
                 }
                 while (true) {
-                    val frame = connection.next()
+                    val frame = withTimeoutOrNull(connection.silenceMillis) { connection.next() } ?: throw IOException("no events for ${connection.silenceMillis} ms")
                     if (frame.string("type") == "res") {
                         val id = frame.string("id") ?: continue
                         synchronized(subscribing) { subscribing.remove(id) }?.let { user ->
@@ -257,8 +307,117 @@ object OpenClawLink {
         val provider = model.string("provider") ?: return@mapNotNull null
         val levels = model["thinkingLevels"].arr()?.mapNotNull { Thinking.of(it.obj()?.string("id")) }
         val thinking = if (model.boolean("reasoning") == false) listOf(Thinking.OFF) else levels ?: Thinking.entries
-        GatewayModel("$provider/$id", model.string("name") ?: id, thinking)
+        GatewayModel("$provider/$id", model.string("name") ?: id, thinking, model.string("thinkingDefault").orEmpty())
     }
+
+    fun agentDefault(frame: JsonObject, agentId: String?): AgentDefault? {
+        val payload = frame["payload"].obj() ?: return null
+        val id = agentId ?: payload.string("defaultId")
+        val agent = payload["agents"].arr().orEmpty().mapNotNull { it.obj() }.firstOrNull { it.string("id") == id } ?: return null
+        val model = agent["model"].obj()?.string("primary") ?: return null
+        return AgentDefault(model, agent.string("thinkingDefault").orEmpty())
+    }
+
+    suspend fun yieldNotice(
+        baseUrl: String,
+        identity: DeviceIdentity,
+        token: String,
+        user: String,
+        agentId: String?,
+        runId: String,
+        client: OkHttpClient = Http.client,
+    ): String? {
+        val key = agentId?.let { "agent:$it:${sessionKey(user)}" } ?: sessionKey(user)
+        val frame = call(baseUrl, identity, token, "chat.history", buildJsonObject {
+            put("sessionKey", key)
+            put("limit", HISTORY_LIMIT)
+        }, listOf(READ), client)
+        error(frame)?.let { throw IOException(it) }
+        return yieldNotice(frame, runId)
+    }
+
+    fun yieldNotice(frame: JsonObject, runId: String): String? =
+        frame["payload"].obj()?.get("messages").arr().orEmpty()
+            .mapNotNull { it.obj() }
+            .filter { it.string("role") == "assistant" && it["__openclaw"].obj()?.string("runId") == runId }
+            .flatMap { it["content"].arr().orEmpty() }
+            .mapNotNull { it.obj() }
+            .filter { it.string("type") == "toolCall" && it.string("name") == YIELD_TOOL }
+            .mapNotNull { call ->
+                val arguments = call["arguments"].obj() ?: call.string("arguments")?.let { runCatching { parseObject(it) }.getOrNull() }
+                arguments?.string("acknowledgment")?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            .lastOrNull()
+
+    suspend fun settle(
+        baseUrl: String,
+        identity: DeviceIdentity,
+        token: String,
+        user: String,
+        agentId: String?,
+        request: SentRequest,
+        onRunning: () -> Unit,
+        client: OkHttpClient = Http.client,
+    ): RunOutcome = try {
+        val key = agentId?.let { "agent:$it:${sessionKey(user)}" } ?: sessionKey(user)
+        Connection.open(socketUrl(baseUrl), client).use { connection ->
+            val result = connection.handshake(identity, "", token)
+            if (result !is LinkResult.Paired) throw LinkException(result)
+            suspend fun history(limit: Int): JsonObject {
+                val frame = withTimeout(HANDSHAKE_MILLIS) {
+                    connection.request("chat.history", buildJsonObject {
+                        put("sessionKey", key)
+                        put("limit", limit)
+                    })
+                }
+                error(frame)?.let { throw IOException(it) }
+                return frame
+            }
+            var outcome: RunOutcome = RunOutcome.Running
+            while (outcome == RunOutcome.Running) {
+                if (!activeRun(history(1))) outcome = runOutcome(history(OUTCOME_LIMIT), request)
+                if (outcome == RunOutcome.Running) {
+                    onRunning()
+                    delay(SETTLE_POLL_MILLIS)
+                }
+            }
+            outcome
+        }
+    } catch (e: TimeoutCancellationException) {
+        throw IOException("The gateway did not answer", e)
+    }
+
+    private fun activeRun(frame: JsonObject): Boolean = frame["payload"].obj()?.get("sessionInfo").obj()?.boolean("hasActiveRun") == true
+
+    fun runOutcome(frame: JsonObject, request: SentRequest): RunOutcome {
+        if (activeRun(frame)) return RunOutcome.Running
+        val messages = frame["payload"].obj()?.get("messages").arr().orEmpty().mapNotNull { it.obj() }
+        val asked = messages.indexOfLast { message ->
+            message.string("role") == "user" && (message.long("timestamp") ?: Long.MAX_VALUE) > request.at - CLOCK_SKEW_MILLIS &&
+                collapse(messageText(message)).contains(request.tail)
+        }
+        val answering = if (asked < 0) null else messages.drop(asked + 1).firstNotNullOfOrNull { runOf(it) }
+        val run = request.run ?: answering?.takeUnless { it in request.pastRuns }
+        val own = if (run == null) emptyList() else messages.filter { runOf(it) == run }
+        if (own.isEmpty()) return if (asked >= 0 && answering == null) RunOutcome.Stopped else RunOutcome.Missing
+        val last = own.lastOrNull { it.string("role") == "assistant" } ?: return RunOutcome.Stopped
+        val text = messageText(last)
+        val calls = last["content"].arr().orEmpty().mapNotNull { it.obj() }.filter { it.string("type") == "toolCall" }.mapNotNull { call ->
+            val id = call.string("id") ?: return@mapNotNull null
+            val name = call.string("name") ?: return@mapNotNull null
+            ToolCall(id, name, call["arguments"].obj()?.toString() ?: call.string("arguments").orEmpty().ifBlank { "{}" })
+        }
+        if (calls.isEmpty()) return if (last.string("stopReason") in ENDED && text.isNotEmpty()) RunOutcome.Finished(LlmReply(text, emptyList(), null, stopReason = "stop", runId = run)) else RunOutcome.Stopped
+        val delegated = own.filter { it.string("role") == "toolResult" && messageText(it).contains(DELEGATED) }.mapNotNull { it.string("toolCallId") }.toSet()
+        val phone = calls.filter { it.id in delegated }
+        if (phone.isNotEmpty()) return RunOutcome.Finished(LlmReply(text, phone, null, stopReason = "tool_calls", runId = run))
+        val closed = frame["payload"].obj()?.get("sessionInfo").obj()?.let { it.string("lastRunId") == run && it.boolean("abortedLastRun") != true } == true
+        return if (closed && calls.any { it.name == YIELD_TOOL }) RunOutcome.Finished(LlmReply(text, emptyList(), null, stopReason = "stop", runId = run)) else RunOutcome.Stopped
+    }
+
+    private fun runOf(message: JsonObject): String? = message["__openclaw"].obj()?.string("runId")
+
+    fun collapse(text: String): String = text.replace(SPACES, " ").trim()
 
     fun error(frame: JsonObject): String? = frame["error"].obj()?.let { it.string("message") ?: it.toString() }
 
@@ -272,6 +431,12 @@ object OpenClawLink {
         val frame = call(baseUrl, identity, token, "models.list", buildJsonObject {}, listOf(READ), client)
         error(frame)?.let { throw IOException(it) }
         return models(frame)
+    }
+
+    suspend fun agentDefault(baseUrl: String, identity: DeviceIdentity, token: String, agentId: String?, client: OkHttpClient = Http.client): AgentDefault? {
+        val frame = call(baseUrl, identity, token, "agents.list", buildJsonObject {}, listOf(READ), client)
+        error(frame)?.let { throw IOException(it) }
+        return agentDefault(frame, agentId)
     }
 
     suspend fun setThinking(
@@ -314,12 +479,19 @@ object OpenClawLink {
         Connection.open(socketUrl(baseUrl), client).use { connection ->
             val result = connection.handshake(identity, "", token)
             if (result !is LinkResult.Paired) throw LinkException(result)
-            val subscribed = connection.request("sessions.messages.subscribe", buildJsonObject {
+            val target = buildJsonObject {
                 put("key", sessionKey(user))
                 agentId?.let { put("agentId", it) }
-            })
+            }
+            var subscribed = connection.request("sessions.messages.subscribe", target)
+            for (attempt in 1..SUBSCRIBE_RETRIES) {
+                if (subscribed["error"].obj()?.string("code") != "UNAVAILABLE") break
+                delay(SUBSCRIBE_RETRY_MILLIS * attempt)
+                subscribed = connection.request("sessions.messages.subscribe", target)
+            }
             if (subscribed.boolean("ok") != true) throw LinkException(LinkResult.Failed(subscribed["error"].obj()?.string("message") ?: "subscribe failed"))
             onReady(result)
+            connection.send("sessions.subscribe", buildJsonObject {})
             val key = sessionKey(user)
             while (true) event(connection.next(), key)?.let(onEvent)
         }
@@ -328,6 +500,8 @@ object OpenClawLink {
     private class Connection(private val frames: Channel<JsonObject>) : AutoCloseable {
         lateinit var socket: WebSocket
         private var ids = 0
+        var silenceMillis = TICK_MILLIS * MISSED_TICKS
+            private set
 
         suspend fun next(): JsonObject = frames.receive()
 
@@ -337,7 +511,9 @@ object OpenClawLink {
             val payload = challenge["payload"].obj()
             val nonce = payload?.string("nonce").orEmpty()
             val signedAt = payload?.get("ts")?.toString()?.trim('"')?.toLongOrNull() ?: System.currentTimeMillis()
-            connectResult(request("connect", connectParams(identity, nonce, signedAt, secret, token, scopes)), token)
+            val hello = request("connect", connectParams(identity, nonce, signedAt, secret, token, scopes))
+            tickMillis(hello)?.let { silenceMillis = it * MISSED_TICKS }
+            connectResult(hello, token)
         }
 
         @Synchronized

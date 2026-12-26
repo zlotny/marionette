@@ -75,8 +75,8 @@ class HealthMonitor(context: Context, private val settings: SettingsStore, turns
             .onEach { check() }
             .launchIn(scope)
         turns.map { it.lastOrNull() }
-            .filter { it?.status == TurnStatus.FAILED }
-            .map { it?.id }
+            .filter { it?.status == TurnStatus.FAILED || (it?.status == TurnStatus.WAITING && it.failure != null) }
+            .map { it?.id to it?.tries }
             .distinctUntilChanged()
             .onEach { check() }
             .launchIn(scope)
@@ -112,7 +112,7 @@ class HealthMonitor(context: Context, private val settings: SettingsStore, turns
 
     private fun isOnline(): Boolean {
         val caps = connectivity.activeNetwork?.let(connectivity::getNetworkCapabilities) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     companion object {

@@ -10,6 +10,7 @@ object BackendFactory {
             reasoning = config.thinking?.takeUnless { config.provider.isAgent }?.let { Reasoning(it, nested = config.provider == Provider.OPENROUTER) },
             modelHeader = config.agentModel.takeIf { config.provider == Provider.OPENCLAW && it.isNotBlank() },
             emptyParameters = config.provider.isAgent,
+            emptyText = OpenClawGateway.EMPTY_REPLY.takeIf { config.provider == Provider.OPENCLAW },
             client = client(config),
         )
     }

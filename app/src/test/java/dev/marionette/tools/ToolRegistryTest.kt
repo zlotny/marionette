@@ -26,6 +26,13 @@ class ToolRegistryTest {
     }
 
     @Test
+    fun offersEndConversationOnlyByVoice() {
+        val real = ToolRegistry(Tools.all())
+        assertEquals(true, real.specs(typed = false).any { it.name == EndConversationTool.NAME })
+        assertEquals(false, real.specs(typed = true).any { it.name == EndConversationTool.NAME })
+    }
+
+    @Test
     fun looksUpByName() {
         assertEquals("b", registry["b"]?.name)
         assertNull(registry["z"])

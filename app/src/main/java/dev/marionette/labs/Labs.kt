@@ -7,9 +7,12 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.TrafficStats
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
+import android.os.SystemClock
 import dev.marionette.BuildConfig
 import dev.marionette.core.Logger
 import dev.marionette.settings.AppSettings
@@ -35,7 +38,8 @@ import java.util.Locale
 object Labs {
     private const val SNAPSHOT_MILLIS = 30_000L
     private const val LOG_FILE_BYTES = 4L * 1024 * 1024
-    private const val LOG_FILES = 40
+    private const val LOG_FILES = 100
+    private val VOICE_FILES = listOf("wake-samples", "wake-templates.bin", "wake-speech.bin", "false-wakes", "false-stops", "stop-phrases")
 
     private lateinit var app: Context
     private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -47,6 +51,12 @@ object Labs {
         private set
     @Volatile var generation = 0
         private set
+
+    private val sources = java.util.concurrent.ConcurrentHashMap<String, () -> JSONObject?>()
+
+    fun source(name: String, read: () -> JSONObject?) {
+        sources[name] = read
+    }
 
     val root: File get() = File(app.getExternalFilesDir(null) ?: app.filesDir, "labs")
 
@@ -61,6 +71,7 @@ object Labs {
                 Logger.verbose = on
                 if (on) {
                     startLog()
+                    copyVoice()
                     writeDevice(settings.value)
                     snapshots = scope.launch(Dispatchers.IO) {
                         while (isActive) {
@@ -156,10 +167,36 @@ object Labs {
                 .put("earcons", settings.earcons)
                 .put("speakerEnd", settings.speakerEnd)
                 .put("sttCleanup", settings.sttCleanup)
+                .put("wakePhrase", settings.wakePhrase)
+                .put("reduceNoise", settings.reduceNoise)
+                .put("quietHours", settings.quietHours)
+                .put("quietStart", settings.quietStart)
+                .put("quietEnd", settings.quietEnd)
+                .put("batteryCapacity", app.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
                 .put("labsAudio", settings.labsAudio)
                 .put("labsCommands", settings.labsCommands)
             File(dir("state"), "device-${fileStamp()}.json").writeText(info.toString(2))
         }.onFailure { Logger.w("Labs device info failed", it) }
+    }
+
+    fun copyVoice() {
+        if (!logs) return
+        io.execute {
+            runCatching {
+                val target = dir("voice-profile")
+                VOICE_FILES.map { File(app.filesDir, it) }.filter { it.exists() }.forEach { source ->
+                    val copy = File(target, source.name)
+                    copy.deleteRecursively()
+                    source.copyRecursively(copy, overwrite = true)
+                }
+            }.onFailure { Logger.w("Labs voice profile not copied", it) }
+        }
+    }
+
+    fun append(file: String, line: JSONObject) {
+        if (!logs) return
+        line.put("at", stamp())
+        io.execute { runCatching { File(dir("state"), file).appendText(line.toString() + "\n") } }
     }
 
     fun event(reason: String) {
@@ -174,6 +211,7 @@ object Labs {
         runCatching {
             val audio = app.getSystemService(AudioManager::class.java)
             val power = app.getSystemService(PowerManager::class.java)
+            val batteryManager = app.getSystemService(BatteryManager::class.java)
             val battery = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val connectivity = app.getSystemService(ConnectivityManager::class.java)
             val caps = connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
@@ -188,6 +226,18 @@ object Labs {
                 .put("powerSave", power.isPowerSaveMode)
                 .put("thermal", power.currentThermalStatus)
                 .put("battery", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1))
+                .put("chargeUah", batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER))
+                .put("currentUa", batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
+                .put("batteryMv", battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1))
+                .put("batteryDeciC", battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1))
+                .put("elapsedMillis", SystemClock.elapsedRealtime())
+                .put("awakeMillis", SystemClock.uptimeMillis())
+                .put("cpuMillis", Process.getElapsedCpuTime())
+                .put("doze", power.isDeviceIdleMode)
+                .put("lightDoze", if (Build.VERSION.SDK_INT >= 33) power.isDeviceLightIdleMode else null)
+                .put("rxBytes", TrafficStats.getUidRxBytes(Process.myUid()))
+                .put("txBytes", TrafficStats.getUidTxBytes(Process.myUid()))
+                .put("quiet", status.quiet)
                 .put("plugged", battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1))
                 .put("audioMode", audio.mode)
                 .put("musicActive", audio.isMusicActive)
@@ -208,6 +258,7 @@ object Labs {
                     ).joinToString(", ")
                 } ?: "none")
                 .put("freeMemoryMb", Runtime.getRuntime().let { (it.maxMemory() - it.totalMemory() + it.freeMemory()) / 1_048_576 })
+            sources.forEach { (name, read) -> runCatching { read() }.getOrNull()?.let { line.put(name, it) } }
             File(dir("state"), "state.jsonl").appendText(line.toString() + "\n")
         }.onFailure { Logger.w("Labs snapshot failed", it) }
     }

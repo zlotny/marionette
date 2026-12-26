@@ -27,7 +27,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,7 +35,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.marionette.MarionetteApp
 import dev.marionette.R
+import dev.marionette.ui.components.AppSheet
 import dev.marionette.ui.copyText
 import dev.marionette.ui.shareText
 import dev.marionette.agent.Turn
@@ -76,7 +76,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -116,7 +115,7 @@ fun ReplyActions(turn: Turn, last: Boolean) {
             context.copyText(turn.reply)
         }) { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.reply_copy), Modifier.size(20.dp), tint = tint) }
         IconButton(onClick = withTap { context.shareText(turn.reply) }) { Icon(Icons.Rounded.Share, stringResource(R.string.reply_share), Modifier.size(20.dp), tint = tint) }
-        IconButton(onClick = withTap { details = true }) { Icon(Icons.Rounded.MoreHoriz, stringResource(R.string.reply_details), Modifier.size(20.dp), tint = tint) }
+        IconButton(onClick = withTap { details = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.reply_details), Modifier.size(20.dp), tint = tint) }
         Spacer(Modifier.weight(1f))
         IconButton(onClick = withTap {
             if (speaking) {
@@ -184,7 +183,7 @@ private fun TurnDetailsSheet(turn: Turn, onDismiss: () -> Unit) {
         }
     }
     var showContext by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppSheet(onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).animateContentSize().padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

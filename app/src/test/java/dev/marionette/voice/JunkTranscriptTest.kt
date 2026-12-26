@@ -13,7 +13,14 @@ class JunkTranscriptTest {
         assertTrue(JunkTranscript.isJunk("", languages))
         assertTrue(JunkTranscript.isJunk("a", languages))
         assertTrue(JunkTranscript.isJunk("Ok, vamos.", languages))
-        assertTrue(JunkTranscript.isJunk("Eh... vale", languages))
+        assertTrue(JunkTranscript.isJunk("Eh... bueno", languages))
+    }
+
+    @Test
+    fun bareAnswersAreKept() {
+        assertFalse(JunkTranscript.isJunk("Sí.", languages))
+        assertFalse(JunkTranscript.isJunk("Eh... vale", languages))
+        assertFalse(JunkTranscript.isJunk("Non", languages))
     }
 
     @Test

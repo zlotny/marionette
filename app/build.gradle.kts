@@ -12,8 +12,8 @@ android {
         applicationId = "dev.marionette"
         minSdk = 29
         targetSdk = 37
-        versionCode = 12
-        versionName = "1.8.0"
+        versionCode = 13
+        versionName = "1.9.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -40,6 +40,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            ndk { abiFilters += "x86_64" }
             buildConfigField("boolean", "LAB", "true")
         }
         release {

@@ -106,6 +106,12 @@ object PhoneActivity {
         return "nothing more today; next ${day(begin, utc = allDay)}${if (allDay) " all day" else " ${hour(begin)}"} \"$title\"${place?.let { " at $it" }.orEmpty()}".take(MAX_CHARS)
     }
 
+    fun nextEvent(context: Context, withinMillis: Long): Pair<String, Long>? {
+        if (!granted(context, Manifest.permission.READ_CALENDAR)) return null
+        val now = System.currentTimeMillis()
+        return events(context, now, now + withinMillis, MAX_EVENTS).firstOrNull { !it.allDay && it.begin > now && it.title.isNotBlank() }?.let { it.title to it.begin }
+    }
+
     fun navigation(): String? {
         val listener = MarionetteNotificationListener.instance ?: return null
         val maps = listener.activeNotifications.orEmpty().firstOrNull { it.packageName == NavigateTool.MAPS_PACKAGE && it.isOngoing } ?: return "none"
@@ -138,7 +144,7 @@ object PhoneActivity {
 
     private fun stamp(millis: Long) = ActivityText.stamp(millis, LocalDate.now(), ZoneId.systemDefault())
 
-    private fun minutesText(millis: Long) = ActivityText.minutes(millis)
+    fun minutesText(millis: Long) = ActivityText.minutes(millis)
 
     private fun hour(millis: Long) = ActivityText.hour(millis, ZoneId.systemDefault())
 

@@ -37,6 +37,7 @@ interface Tool {
     val requiresConfirmation: Boolean get() = false
     val readOnly: Boolean get() = false
     val textOnly: Boolean get() = false
+    val voiceOnly: Boolean get() = false
     val permissions: List<String> get() = emptyList()
 
     suspend fun resolve(args: JsonObject, ctx: ToolContext): Resolution = Resolution.Ready(args)
@@ -53,6 +54,8 @@ interface Tool {
     fun summary(args: JsonObject): String = ""
 
     fun silencesTurn(args: JsonObject, result: JsonObject): Boolean = false
+
+    fun endsConversation(args: JsonObject, result: JsonObject): Boolean = false
 
     fun endsTurn(args: JsonObject, result: JsonObject): Boolean = false
 

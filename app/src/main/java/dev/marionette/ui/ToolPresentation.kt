@@ -1,5 +1,6 @@
 package dev.marionette.ui
 
+import dev.marionette.tools.AskChoiceTool
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Message
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VoiceOverOff
 import androidx.compose.material.icons.rounded.AlarmOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditCalendar
@@ -107,7 +109,8 @@ object ToolPresentations {
         "open_url" to ToolPresentation(Icons.Rounded.Link, R.string.tool_open_url, R.string.tool_open_url_desc, R.string.activity_open_url),
         "show_in_chat" to ToolPresentation(Icons.Rounded.Attachment, R.string.tool_show_in_chat, R.string.tool_show_in_chat_desc, R.string.activity_show_in_chat),
         "new_conversation" to ToolPresentation(Icons.Rounded.RestartAlt, R.string.tool_new_conversation, R.string.tool_new_conversation_desc),
-        "ask_user" to ToolPresentation(Icons.Rounded.Quiz, R.string.tool_ask_user, R.string.tool_ask_user_desc, R.string.activity_ask_user),
+        "end_conversation" to ToolPresentation(Icons.Rounded.VoiceOverOff, R.string.tool_end_conversation, R.string.tool_end_conversation_desc),
+        *AskChoiceTool.NAMES.map { it to ToolPresentation(Icons.Rounded.Quiz, R.string.tool_ask_user, R.string.tool_ask_user_desc, R.string.activity_ask_user) }.toTypedArray(),
         "draft_message" to ToolPresentation(Icons.Rounded.EditNote, R.string.tool_draft_message, R.string.tool_draft_message_desc),
         "show_places" to ToolPresentation(Icons.Rounded.Place, R.string.tool_show_places, R.string.tool_show_places_desc),
         "show_steps" to ToolPresentation(Icons.Rounded.FormatListNumbered, R.string.tool_show_steps, R.string.tool_show_steps_desc),

@@ -176,6 +176,7 @@ private val LICENSES = listOf(
     License("WebRTC Audio Processing", "BSD 3-Clause License, The WebRTC project authors."),
     License("Abseil", "Apache License 2.0, Google."),
     License("openWakeWord models", "Apache License 2.0, David Scripka."),
+    License("LiveKit WakeWord encoder", "Apache License 2.0, LiveKit."),
     License("Silero VAD", "MIT License, Silero Team."),
     License("Parakeet TDT 0.6B v3 Ultra", "CC BY 4.0, NVIDIA and Moondream.", R.string.license_downloaded),
     License("Phonon 40M multilingual", "CC BY-NC 4.0, Gradium.", R.string.license_downloaded),

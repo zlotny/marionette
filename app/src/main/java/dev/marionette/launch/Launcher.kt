@@ -24,7 +24,7 @@ class Launcher(private val context: Context, private val isKeyguardShowing: () -
     private var pending: PendingLaunch? = null
     private var unlockReceiver: BroadcastReceiver? = null
 
-    private class PendingLaunch(val intent: Intent?, val label: String, val result: CompletableDeferred<LaunchStatus>)
+    private class PendingLaunch(val intent: Intent?, val label: String, val result: CompletableDeferred<LaunchStatus>, val at: Long = android.os.SystemClock.elapsedRealtime())
 
     suspend fun launch(intent: Intent, label: String, unlock: Boolean = true): LaunchStatus = withContext(Dispatchers.Main.immediate) {
         val target = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -105,6 +105,7 @@ class Launcher(private val context: Context, private val isKeyguardShowing: () -
 
     private val runFallback = Runnable {
         val launch = pending ?: return@Runnable disarmUnlockFallback()
+        if (android.os.SystemClock.elapsedRealtime() - launch.at > PENDING_TTL_MILLIS) return@Runnable expirePending.run()
         clearPending()
         Logger.i("Unlock fallback starts ${launch.label}")
         launch.result.complete(start(launch.intent, launch.label))

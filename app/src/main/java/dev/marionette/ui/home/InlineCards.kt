@@ -1,5 +1,7 @@
 package dev.marionette.ui.home
 
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateBounds
@@ -46,7 +48,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
@@ -76,12 +77,13 @@ fun QuestionCard(question: Question, active: Boolean, onAnswer: (String) -> Unit
     val motion = rememberTransitions()
     var picked by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var other by rememberSaveable { mutableStateOf("") }
+    var answered by rememberSaveable { mutableStateOf<String?>(null) }
     val haptics = LocalHapticFeedback.current
     val dim by animateFloatAsState(if (active) 1f else 0.6f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "answered")
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateContentSize().graphicsLayer { alpha = dim }) {
+    Surface(shape = CARD_SHAPE, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize().graphicsLayer { alpha = dim }) {
         Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Quiz, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.Quiz, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(question.question, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = Space.s))
             }
             if (question.rank) {
@@ -102,8 +104,20 @@ fun QuestionCard(question: Question, active: Boolean, onAnswer: (String) -> Unit
                 }
             } else {
                 question.options.forEach { option ->
-                    OutlinedButton(onClick = withTap(Haptic.TICK) { onAnswer(option) }, enabled = active, modifier = Modifier.fillMaxWidth()) {
-                        Text(option, modifier = Modifier.fillMaxWidth())
+                    val chosen = option == answered
+                    val container by animateColorAsState(if (chosen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, motion.color, label = "option")
+                    Surface(
+                        onClick = withTap(Haptic.TICK) { answered = option; onAnswer(option) },
+                        enabled = active,
+                        shape = RoundedCornerShape(16.dp),
+                        color = container,
+                        contentColor = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = Space.l, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
+                            Text(option, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(20.dp))
+                        }
                     }
                 }
             }
@@ -112,6 +126,7 @@ fun QuestionCard(question: Question, active: Boolean, onAnswer: (String) -> Unit
                     value = other,
                     onValueChange = { other = it },
                     placeholder = { Text(stringResource(R.string.question_other)) },
+                    shape = RoundedCornerShape(16.dp),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { if (other.isNotBlank() && !question.multiple) onAnswer(other.trim()) }),
@@ -145,8 +160,8 @@ private fun RankList(options: List<String>, active: Boolean, onAnswer: (String) 
             order.forEachIndexed { index, option ->
                 key(option) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth().animateBounds(this@LookaheadScope, boundsTransform = { _, _ -> bounds }),
                     ) {
                         Row(Modifier.padding(start = Space.m), verticalAlignment = Alignment.CenterVertically) {

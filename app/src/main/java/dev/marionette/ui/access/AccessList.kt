@@ -89,6 +89,7 @@ private fun AccessRow(index: Int, count: Int, access: Access, state: AccessState
     val supporting = when {
         !ready -> stringResource(R.string.access_requires, stringResource(access.requires!!.presentation.title))
         blocked -> stringResource(R.string.access_blocked)
+        access.essential && state.skippable(access) -> stringResource(R.string.access_skippable)
         else -> stringResource(p.body, agentName())
     }
     SettingsRow(

@@ -10,6 +10,7 @@ sealed interface ProbeResult {
     data class Passed(val latencyMillis: Long) : ProbeResult
     data class NoToolCall(val reply: String) : ProbeResult
     data class Failed(val message: String) : ProbeResult
+    data class TimedOut(val seconds: Long) : ProbeResult
 }
 
 object BackendProbe {

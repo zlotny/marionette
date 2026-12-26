@@ -44,9 +44,22 @@ class AccessState internal constructor(private val context: Context) {
         return context.getSharedPreferences("access", Context.MODE_PRIVATE).getBoolean("asked_${access.name}", false) && !canAsk(activity, access)
     }
 
-    fun request(access: Access) = launch(access)
+    private val requested = mutableSetOf<Access>()
+
+    fun wasRequested(access: Access): Boolean {
+        version
+        return access in requested
+    }
+
+    fun skippable(access: Access): Boolean = access != Access.MICROPHONE && wasRequested(access) && !isGranted(access)
+
+    fun request(access: Access) {
+        requested += access
+        launch(access)
+    }
 
     fun openSettings(access: Access) {
+        requested += access
         val intent = if (access.kind == AccessKind.RUNTIME) Access.appDetails(context) else access.settingsIntent(context)
         start(context, intent)
     }

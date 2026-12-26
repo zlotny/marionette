@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.marionette.voice.QuietHours
 import dev.marionette.voice.VoiceStatus
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Headset
@@ -56,6 +58,9 @@ import dev.marionette.ui.agentName
 import dev.marionette.access.Access
 import dev.marionette.ui.access.AccessList
 import dev.marionette.ui.access.rememberAccessState
+import dev.marionette.settings.OverlayStyle
+import dev.marionette.settings.TextSize
+import dev.marionette.ui.components.ChoiceDetail
 import dev.marionette.ui.components.ChoiceRow
 import dev.marionette.ui.components.SettingsGroup
 import dev.marionette.ui.components.SettingsIcon
@@ -97,10 +102,7 @@ fun WakeScreen(onBack: () -> Unit, onOpenSensitivity: () -> Unit, onOpenVoiceTes
                         supporting = stringResource(R.string.wake_enabled_body, agentName()),
                         checked = settings.wakeEnabled,
                         leading = { SettingsIcon(Icons.Rounded.RecordVoiceOver) },
-                        onCheckedChange = { on ->
-                            updateSettings { it.copy(wakeEnabled = on) }
-                            VoiceService.send(context, VoiceService.ACTION_RELOAD)
-                        },
+                        onCheckedChange = { on -> updateSettings { it.copy(wakeEnabled = on) } },
                     )
                 }
             }
@@ -208,6 +210,36 @@ fun WakeScreen(onBack: () -> Unit, onOpenSensitivity: () -> Unit, onOpenVoiceTes
                     )
                 }
                 item { i, n ->
+                    ChoiceRow(
+                        i, n,
+                        headline = stringResource(R.string.overlay_style),
+                        options = listOf(
+                            OverlayStyle.MIST to stringResource(R.string.overlay_style_mist),
+                            OverlayStyle.FRAME to stringResource(R.string.overlay_style_frame),
+                        ),
+                        selected = settings.overlayStyle,
+                        enabled = access.isGranted(Access.ASSISTANT) && settings.wakeOverlay,
+                        leading = { SettingsIcon(Icons.Rounded.BlurOn) },
+                        describe = { style -> ChoiceDetail(stringResource(if (style == OverlayStyle.MIST) R.string.overlay_style_mist_body else R.string.overlay_style_frame_body)) },
+                        onSelect = { style -> updateSettings { it.copy(overlayStyle = style) } },
+                    )
+                }
+                item { i, n ->
+                    ChoiceRow(
+                        i, n,
+                        headline = stringResource(R.string.overlay_text),
+                        options = listOf(
+                            TextSize.SMALL to stringResource(R.string.text_size_small),
+                            TextSize.NORMAL to stringResource(R.string.text_size_normal),
+                            TextSize.LARGE to stringResource(R.string.text_size_large),
+                        ),
+                        selected = settings.overlayText,
+                        enabled = access.isGranted(Access.ASSISTANT) && settings.wakeOverlay,
+                        leading = { SettingsIcon(Icons.Rounded.FormatSize) },
+                        onSelect = { size -> updateSettings { it.copy(overlayText = size) } },
+                    )
+                }
+                item { i, n ->
                     val enabled = access.isGranted(Access.ASSISTANT) && settings.wakeOverlay
                     SwitchRow(
                         i, n,
@@ -223,8 +255,10 @@ fun WakeScreen(onBack: () -> Unit, onOpenSensitivity: () -> Unit, onOpenVoiceTes
                     SwitchRow(
                         i, n,
                         headline = stringResource(R.string.quiet_hours),
-                        supporting = if (settings.quietHours) {
-                            stringResource(R.string.quiet_hours_body, QuietHours.label(settings.quietStart), QuietHours.label(settings.quietEnd))
+                        supporting = if (settings.quietHours && settings.quietStart == settings.quietEnd) {
+                            stringResource(R.string.quiet_hours_same)
+                        } else if (settings.quietHours) {
+                            stringResource(R.string.quiet_hours_body, QuietHours.label(settings.quietStart), QuietHours.label(settings.quietEnd), agentName(), QuietHours.SKIP_MINUTES)
                         } else {
                             stringResource(R.string.quiet_hours_off_body)
                         },
@@ -238,7 +272,7 @@ fun WakeScreen(onBack: () -> Unit, onOpenSensitivity: () -> Unit, onOpenVoiceTes
                         ChoiceRow(
                             i, n,
                             headline = stringResource(R.string.quiet_hours_start),
-                            options = HALF_HOURS.map { it to QuietHours.label(it) },
+                            options = HALF_HOURS.filter { it != settings.quietEnd || it == settings.quietStart }.map { it to QuietHours.label(it) },
                             selected = settings.quietStart,
                             onSelect = { minute -> updateSettings { it.copy(quietStart = minute) } },
                         )
@@ -247,7 +281,7 @@ fun WakeScreen(onBack: () -> Unit, onOpenSensitivity: () -> Unit, onOpenVoiceTes
                         ChoiceRow(
                             i, n,
                             headline = stringResource(R.string.quiet_hours_end),
-                            options = HALF_HOURS.map { it to QuietHours.label(it) },
+                            options = HALF_HOURS.filter { it != settings.quietStart || it == settings.quietEnd }.map { it to QuietHours.label(it) },
                             selected = settings.quietEnd,
                             onSelect = { minute -> updateSettings { it.copy(quietEnd = minute) } },
                         )

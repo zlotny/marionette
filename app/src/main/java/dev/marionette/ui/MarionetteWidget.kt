@@ -9,6 +9,8 @@ import android.content.Intent
 import android.widget.RemoteViews
 import dev.marionette.MarionetteApp
 import dev.marionette.R
+import dev.marionette.voice.VoicePhase
+import dev.marionette.voice.VoiceBus
 import dev.marionette.agent.TurnStatus
 
 class MarionetteWidget : AppWidgetProvider() {
@@ -26,7 +28,13 @@ class MarionetteWidget : AppWidgetProvider() {
             val reply = graph.conversation.chats.value.flatMap { it.turns }.filter { it.status == TurnStatus.ANSWERED && it.reply.isNotBlank() }
                 .maxByOrNull { it.id }?.reply?.lineSequence()?.firstOrNull()?.trim()
             val views = RemoteViews(context.packageName, R.layout.widget_marionette).apply {
-                setTextViewText(R.id.widget_status, context.getString(if (paused) R.string.widget_paused else R.string.widget_listening))
+                val voice = VoiceBus.status.value
+                val status = when {
+                    paused -> R.string.widget_paused
+                    voice.wakeListening || (voice.phase != VoicePhase.WAITING && voice.phase != VoicePhase.OFF) -> R.string.widget_listening
+                    else -> R.string.widget_not_listening
+                }
+                setTextViewText(R.id.widget_status, context.getString(status))
                 setTextViewText(R.id.widget_reply, reply ?: context.getString(R.string.widget_hint))
                 setImageViewResource(R.id.widget_pause, if (paused) R.drawable.ic_widget_play else R.drawable.ic_widget_pause)
                 setOnClickPendingIntent(R.id.widget_talk, ShortcutActivity.pending(context, ShortcutActivity.TALK, 1))

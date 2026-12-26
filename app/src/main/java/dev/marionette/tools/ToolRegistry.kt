@@ -16,7 +16,7 @@ class ToolRegistry(val tools: List<Tool>) {
     private val byName = tools.associateBy { it.name }
 
     fun specs(disabled: Set<String> = emptySet(), typed: Boolean = false): List<ToolSpec> =
-        tools.filter { it.name !in disabled && (typed || !it.textOnly) }.map { tool ->
+        tools.filter { it.name !in disabled && (if (typed) !it.voiceOnly else !it.textOnly) }.map { tool ->
             val spec = tool.spec()
             if (!typed && tool.name in QUICK_ACTIONS) spec.copy(description = spec.description + VOICE_SENTENCE) else spec
         }
@@ -55,11 +55,11 @@ class ToolRegistry(val tools: List<Tool>) {
     }
 
     companion object {
-        private val QUICK_ACTIONS = setOf(
+        val QUICK_ACTIONS = setOf(
             "set_timer", "set_alarm", "dismiss_alarm", "snooze_alarm", "timers", "create_event", "update_event",
             "navigate", "device_setting", "assistant_setting", "media_control", "schedule",
         )
-        private const val VOICE_SENTENCE = " In the same response as this call, write the one short sentence the user will hear, as if done, in the user's language."
+        private const val VOICE_SENTENCE = " In the same response as this call, write the one short sentence the user will hear once the call succeeds, in the user's language. The app says it only after the result confirms it."
         private const val TOOL_TIMEOUT_MILLIS = 25_000L
     }
 }

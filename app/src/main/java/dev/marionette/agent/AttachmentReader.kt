@@ -29,17 +29,20 @@ object AttachmentReader {
     private val TEXT_TYPES = setOf("application/json", "application/xml", "application/javascript", "application/x-yaml", "application/csv")
 
     suspend fun read(context: Context, uri: Uri, typeHint: String? = null): List<PendingAttachment> = withContext(Dispatchers.IO) {
+        val name = runCatching { displayName(context, uri) }.getOrNull() ?: uri.lastPathSegment ?: "file"
         runCatching {
             val resolver = context.contentResolver
             val type = typeHint ?: resolver.getType(uri).orEmpty()
-            val name = displayName(context, uri) ?: uri.lastPathSegment ?: "file"
             when {
                 type.startsWith("image/") -> listOf(image(context, uri, name))
                 type == "application/pdf" -> pdf(context, uri, name)
                 type.startsWith("text/") || type in TEXT_TYPES -> listOf(text(context, uri, name))
                 else -> listOf(PendingAttachment(AttachmentType.TEXT, name, text = "A file named $name ($type) that Marionette cannot read."))
             }
-        }.onFailure { Logger.w("Attachment not read", it) }.getOrDefault(emptyList())
+        }.getOrElse {
+            Logger.w("Attachment not read", it)
+            listOf(PendingAttachment(AttachmentType.TEXT, "$name (not readable)", text = "A file named $name that Marionette could not open (${it.javaClass.simpleName}). Tell the user it could not be read."))
+        }
     }
 
     fun image(context: Context, uri: Uri, label: String): PendingAttachment {
@@ -73,7 +76,8 @@ object AttachmentReader {
                         val bitmap = Bitmap.createBitmap((page.width * scale).roundToInt(), (page.height * scale).roundToInt(), Bitmap.Config.ARGB_8888)
                         Canvas(bitmap).drawColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        val label = if (renderer.pageCount > 1) "$name, page ${index + 1} of ${renderer.pageCount}" else name
+                        val skipped = if (index == MAX_PDF_PAGES - 1 && renderer.pageCount > MAX_PDF_PAGES) " (pages ${MAX_PDF_PAGES + 1} to ${renderer.pageCount} not attached)" else ""
+                        val label = if (renderer.pageCount > 1) "$name, page ${index + 1} of ${renderer.pageCount}$skipped" else name
                         fromBitmap(bitmap, label)
                     }
                 }
@@ -83,12 +87,24 @@ object AttachmentReader {
 
     private fun text(context: Context, uri: Uri, name: String): PendingAttachment {
         val body = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-            val buffer = CharArray(MAX_TEXT_CHARS)
-            val read = reader.read(buffer)
-            if (read <= 0) "" else String(buffer, 0, read)
+            val buffer = CharArray(MAX_TEXT_CHARS + 1)
+            var filled = 0
+            while (filled < buffer.size) {
+                val read = reader.read(buffer, filled, buffer.size - filled)
+                if (read < 0) break
+                filled += read
+            }
+            String(buffer, 0, filled)
         }.orEmpty()
-        return PendingAttachment(AttachmentType.TEXT, name, text = body)
+        return cutText(name, body)
     }
+
+    private fun cutText(label: String, body: String): PendingAttachment =
+        if (body.length <= MAX_TEXT_CHARS) {
+            PendingAttachment(AttachmentType.TEXT, label, text = body)
+        } else {
+            PendingAttachment(AttachmentType.TEXT, "$label (cut)", text = body.take(MAX_TEXT_CHARS) + "\n[Only the first $MAX_TEXT_CHARS characters were attached. Tell the user the rest was not read.]")
+        }
 
     suspend fun contact(context: Context, uri: Uri): List<PendingAttachment> = withContext(Dispatchers.IO) {
         runCatching {
@@ -126,7 +142,7 @@ object AttachmentReader {
         val item = clip.getItemAt(0)
         item.uri?.let { return read(context, it) }
         val text = item.coerceToText(context)?.toString()?.takeIf { it.isNotBlank() } ?: return emptyList()
-        return listOf(PendingAttachment(AttachmentType.TEXT, label, text = text.take(MAX_TEXT_CHARS)))
+        return listOf(cutText(label, text))
     }
 
     private fun displayName(context: Context, uri: Uri): String? = runCatching {

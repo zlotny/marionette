@@ -7,12 +7,14 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import dev.marionette.agent.Note
 import dev.marionette.agent.ToolStep
 import kotlinx.coroutines.flow.collectLatest
+import dev.marionette.core.monotonicMillis
 import dev.marionette.core.Lab
 import dev.marionette.voice.speaker.SpeakerGate
 import dev.marionette.voice.speaker.SpeakerProfile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import dev.marionette.agent.AgentInbox
 import android.app.PendingIntent
@@ -26,18 +28,24 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Build
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.net.NetworkCapabilities
 import android.net.Network
 import android.net.ConnectivityManager
 import dev.marionette.agent.Delivery
+import dev.marionette.agent.DeliveryFailure
+import dev.marionette.core.Network as NetworkInfo
+import dev.marionette.agent.WaitCause
 import dev.marionette.audio.AudioRoute
 import dev.marionette.audio.Port
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.os.Bundle
+import android.os.PerformanceHintManager
 import android.os.PowerManager
 import android.os.SystemClock
 import org.json.JSONObject
+import dev.marionette.labs.Labs
 import dev.marionette.labs.LabsAudio
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -50,8 +58,10 @@ import dev.marionette.R
 import dev.marionette.settings.Languages
 import dev.marionette.settings.AppSettings
 import dev.marionette.agent.ConfirmationRequest
+import dev.marionette.agent.Unanswered
 import dev.marionette.agent.Turn
 import dev.marionette.agent.TurnSource
+import dev.marionette.agent.StopReason
 import dev.marionette.agent.TurnStatus
 import dev.marionette.assist.AssistantSession
 import dev.marionette.assist.MarionetteVoiceInteractionService
@@ -67,7 +77,9 @@ import dev.marionette.voice.stt.ParakeetSpeechToText
 import dev.marionette.voice.stt.GeminiOnDevice
 import dev.marionette.voice.stt.MlKitSpeechToText
 import dev.marionette.voice.stt.OnDeviceState
+import dev.marionette.core.ModelDownload
 import dev.marionette.core.ModelState
+import dev.marionette.ui.AppKeyboard
 import dev.marionette.ui.MainActivity
 import dev.marionette.voice.stt.AndroidSpeechToText
 import dev.marionette.voice.stt.FallbackSpeechToText
@@ -80,6 +92,8 @@ import dev.marionette.voice.wake.AcousticWakeDetector
 import dev.marionette.voice.wake.Detection
 import dev.marionette.voice.wake.FalseWakes
 import dev.marionette.voice.wake.SpeechEmbedder
+import dev.marionette.voice.wake.WakeEncoder
+import dev.marionette.voice.wake.WakeVerifier
 import dev.marionette.voice.wake.StopPhrases
 import dev.marionette.voice.wake.StopText
 import dev.marionette.voice.wake.UtteranceCounter
@@ -103,6 +117,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -149,8 +164,12 @@ class VoiceService : LifecycleService() {
     private val marking = Mutex()
     private val speakerLock = Mutex()
     private val leveler = VoiceLeveler()
+    private val meter = VoiceMeter()
     private val commandRecorder = CommandRecorder()
-    private val labsAudio = LabsAudio()
+    private val labsAudio = LabsAudio("audio")
+    private val labsHeard = LabsAudio("heard")
+    @Volatile private var micChunks = 0L
+    @Volatile private var micNanos = 0L
     @Volatile private var lastListenEndAt = 0L
     private val cuesPlaying = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var cueEndAt = 0L
@@ -162,9 +181,26 @@ class VoiceService : LifecycleService() {
     @Volatile private var commandSink: CommandSink? = null
     @Volatile private var record: AudioRecord? = null
     @Volatile private var requestMic: (() -> Unit)? = null
-    @Volatile private var slowNoticeGiven = false
-    private class Resend(val text: String?, val audio: ShortArray?, val at: Long, val attempts: Int = 0)
+    @Volatile private var lastVoiceActivity = monotonicMillis()
+    @Volatile private var sttProblem: SttProblem? = null
+
+    private enum class SttProblem { UNAVAILABLE, FAILED }
+    private class Resend(
+        val text: String?,
+        val audio: ShortArray?,
+        val at: Long,
+        val reason: DeliveryFailure,
+        val sttDown: Boolean = false,
+        val askedAt: Long = System.currentTimeMillis(),
+        val attempts: Int = 0,
+        val chatId: String? = null,
+        val turnId: Long? = null,
+    ) {
+        fun retry(reason: DeliveryFailure = this.reason, text: String? = this.text, audio: ShortArray? = this.audio, sttDown: Boolean = this.sttDown, turnId: Long? = this.turnId) =
+            Resend(text, audio, at, reason, sttDown, askedAt, attempts + 1, chatId, turnId)
+    }
     @Volatile private var resending = false
+    @Volatile private var sameChat = false
     @Volatile private var failedAudio: ShortArray? = null
     @Volatile private var warmOnSpeech = false
     @Volatile private var latestPartial = ""
@@ -187,28 +223,37 @@ class VoiceService : LifecycleService() {
     private var heldText = ""
     private var heldAt = 0L
     private val buttons by lazy { SpeechButtons(this) { silence(byButton = true) } }
-    @Volatile private var resend: Resend? = null
+    private val resends = java.util.concurrent.ConcurrentLinkedDeque<Resend>()
     private var resendJob: Job? = null
     private val resendSignal = Channel<Unit>(Channel.CONFLATED)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         private var validated = true
+        private var present = true
         private var current: Network? = null
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             val now = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val internet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             if (now && current != null && network != current) Http.dropConnections()
             if (now) current = network
-            if (now && !validated && resend != null) resendSignal.trySend(Unit)
+            if (((internet && !present) || (now && !validated)) && resends.isNotEmpty()) resendSignal.trySend(Unit)
+            present = internet
+            if (now && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) fetchSelectedModels()
             validated = now
         }
 
         override fun onLost(network: Network) {
             validated = false
+            present = false
             if (network == current) Http.cancelAgentCalls()
             Http.dropConnections()
         }
     }
     private var embedder: SpeechEmbedder? = null
+    private var encoder: WakeEncoder? = null
+    @Volatile private var verifier: WakeVerifier? = null
+    private var verifierKey: String? = null
+    private val verifierLock = Mutex()
     @Volatile private var speakerProfile: SpeakerProfile? = null
     @Volatile private var vad: Vad? = null
     private var captureJob: Job? = null
@@ -244,6 +289,11 @@ class VoiceService : LifecycleService() {
         super.onCreate()
         running = true
         graph.inbox.speaker = true
+        Labs.source("mic") {
+            JSONObject().put("chunks", micChunks).put("workMillis", micNanos / 1_000_000)
+                .put("hops", detector?.hops).put("modelHops", detector?.modelHops).put("modelMillis", detector?.modelNanos?.div(1_000_000))
+                .put("checks", verifier?.checks).put("checkHops", verifier?.checkedHops).put("checkMillis", verifier?.checkNanos?.div(1_000_000))
+        }
         speaker.warmUp()
         graph.confirmations.voiceHandler = ::confirmByVoice
         lifecycleScope.launch(guard) { graph.settings.settings.map { it.language }.distinctUntilChanged().collect { GeminiOnDevice.refresh(it) } }
@@ -251,31 +301,48 @@ class VoiceService : LifecycleService() {
             VoiceBus.status.map { it.phase }.distinctUntilChanged().collect { updateNotification() }
         }
         lifecycleScope.launch(guard) {
+            graph.settings.settings.map { it.wakeEnabled }.distinctUntilChanged().drop(1).collect { reloadDetector() }
+        }
+        lifecycleScope.launch(guard) {
             graph.settings.settings.map { listOf(it.listeningPaused, it.notificationTalk, it.quietHours, it.quietStart, it.quietEnd) }.distinctUntilChanged().collect {
                 micDemand.trySend(Unit)
                 updateNotification()
             }
         }
+        lifecycleScope.launch(guard) { AppKeyboard.open.collect { micDemand.trySend(Unit) } }
         lifecycleScope.launch(guard) {
             combine(graph.settings.settings.map { Triple(it.language, it.sttEngine, it.sttCloud) }, Parakeet.state) { settings, state -> settings to state }.distinctUntilChanged().collect { checkSpeechLanguage() }
         }
         lifecycleScope.launch(guard) {
-            combine(graph.settings.settings.map { it.sttEngine == SttEngine.PARAKEET }, Parakeet.state) { on, state -> on && state == ModelState.Ready }
+            combine(graph.settings.settings.map { it.sttEngine == SttEngine.PARAKEET }, Parakeet.usable) { on, usable -> on && usable }
                 .distinctUntilChanged()
                 .collect { if (it) Parakeet.preload() else Parakeet.release() }
+        }
+        lifecycleScope.launch(guard) {
+            combine(graph.settings.settings.map { it.sttEngine == SttEngine.PARAKEET }, Parakeet.state) { on, state -> on && state == ModelState.Missing }
+                .distinctUntilChanged()
+                .collect { if (it) fetchWhenUnmetered(Parakeet.model) }
+        }
+        lifecycleScope.launch(guard) {
+            combine(graph.settings.settings.map { it.ttsEngine == TtsEngine.PHONON }, Phonon.state) { on, state -> on && state == ModelState.Missing }
+                .distinctUntilChanged()
+                .collect { if (it) fetchWhenUnmetered(Phonon.model) }
         }
         lifecycleScope.launch(guard) {
             graph.settings.settings.map { it.ttsEngine == TtsEngine.PHONON }.distinctUntilChanged()
                 .collect { if (it) Phonon.preload() else Phonon.release() }
         }
         lifecycleScope.launch(guard) {
-            graph.agent.busy.collectLatest { busy ->
+            graph.agent.busyChats.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { busy ->
                 if (busy) trackProgress() else clearProgress()
                 if (!busy) MarionetteWidget.update(this@VoiceService)
             }
         }
         lifecycleScope.launch(guard) {
             graph.settings.settings.map { it.listeningPaused }.distinctUntilChanged().collect { MarionetteWidget.update(this@VoiceService) }
+        }
+        lifecycleScope.launch(guard) {
+            VoiceBus.status.map { it.wakeListening || it.phase != VoicePhase.WAITING }.distinctUntilChanged().collect { MarionetteWidget.update(this@VoiceService) }
         }
         lifecycleScope.launch(guard) { deliverUpdates() }
         runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback) }
@@ -308,9 +375,13 @@ class VoiceService : LifecycleService() {
                 setPaused(false)
             }
             ACTION_READ_ALOUD -> intent.getStringExtra(EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
-                trigger(TriggerSource.BUTTON, readAloud = it, followUp = intent.getBooleanExtra(EXTRA_FOLLOW_UP, false))
+                trigger(TriggerSource.CHAT, readAloud = it, followUp = intent.getBooleanExtra(EXTRA_FOLLOW_UP, false))
             }
             ACTION_CANCEL -> cancelCommand()
+            ACTION_QUIET_EDGE -> {
+                quietCheckedAt = Long.MIN_VALUE / 2
+                micDemand.trySend(Unit)
+            }
             ACTION_SEND_NOW -> sendNow()
             ACTION_SILENCE -> silence()
             ACTION_HOLD_FOR_ATTACH -> holdForAttach()
@@ -336,6 +407,8 @@ class VoiceService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        resends.forEach { pending -> pending.turnId?.let { id -> graph.conversation.update(id) { it.copy(undelivered = false) } } }
+        resends.clear()
         running = false
         graph.inbox.speaker = false
         graph.inbox.pending.value.forEach(graph.inbox::notifyOnly)
@@ -350,7 +423,10 @@ class VoiceService : LifecycleService() {
         cues.closeNow()
         buttons.disarm()
         speaker.shutdown()
+        verifier?.close()
+        verifier = null
         micExecutor.execute {
+            encoder?.close()
             synchronized(vadLock) { listOfNotNull(embedder, vad) }.forEach { runCatching { it.close() } }
             echoCanceller?.close()
             echoCanceller = null
@@ -379,7 +455,7 @@ class VoiceService : LifecycleService() {
     private fun ensureCapture() {
         if (captureJob?.isActive == true) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            VoiceBus.update { it.copy(lastError = getString(R.string.error_mic_permission)) }
+            VoiceBus.update { it.copy(lastError = getString(R.string.error_mic_permission), micError = getString(R.string.error_mic_permission)) }
             notifyStopped(this)
             stopSelf()
             return
@@ -393,7 +469,7 @@ class VoiceService : LifecycleService() {
             } catch (e: Throwable) {
                 Logger.e("Wake detector load failed", e)
             }
-            VoiceBus.update { it.copy(lastError = null) }
+            VoiceBus.update { it.copy(lastError = null, micError = null) }
             while (isActive) {
                 if (inCall()) {
                     delay(CallModes.POLL_MILLIS)
@@ -401,14 +477,26 @@ class VoiceService : LifecycleService() {
                 }
                 if (idlePaused()) {
                     VoiceBus.level(0f)
-                    VoiceBus.update { it.copy(phase = VoicePhase.PAUSED) }
-                    Logger.i("Listening paused, microphone released")
-                    while (idlePaused()) withTimeoutOrNull(PAUSE_POLL_MILLIS) { micDemand.receive() }
+                    var shown: Triple<VoicePhase, Boolean, Boolean>? = null
+                    while (idlePaused()) {
+                        val paused = graph.settings.current.listeningPaused
+                        val quiet = !paused && quietNow()
+                        val typing = !paused && !quiet
+                        val state = Triple(if (typing) VoicePhase.WAITING else VoicePhase.PAUSED, quiet, typing)
+                        if (state != shown) {
+                            shown = state
+                            VoiceBus.update { it.copy(phase = state.first, quiet = quiet, typing = typing) }
+                            updateNotification()
+                            Logger.i("Microphone released: ${if (typing) "keyboard open" else if (quiet) "quiet hours" else "paused"}")
+                            if (quiet) armQuietEnd()
+                        }
+                        withTimeoutOrNull(PAUSE_POLL_MILLIS) { micDemand.receive() }
+                    }
                     continue
                 }
                 VoiceBus.update {
                     val idle = it.phase == VoicePhase.OFF || it.phase == VoicePhase.PAUSED
-                    it.copy(phase = if (mode == Mode.ENROLL) VoicePhase.ENROLLING else if (idle) VoicePhase.WAITING else it.phase)
+                    it.copy(phase = if (mode == Mode.ENROLL) VoicePhase.ENROLLING else if (idle) VoicePhase.WAITING else it.phase, quiet = false, typing = false)
                 }
                 val captured = try {
                     capture()
@@ -433,7 +521,7 @@ class VoiceService : LifecycleService() {
     private val guard = CoroutineExceptionHandler { _, e -> Logger.e("Voice service task failed", e) }
 
     private fun idlePaused(): Boolean =
-        (graph.settings.current.listeningPaused || quietNow()) && mode == Mode.WAKE && commandJob?.isActive != true && wakeTests == 0 && stopTests == 0
+        (graph.settings.current.listeningPaused || quietNow() || AppKeyboard.open.value) && mode == Mode.WAKE && commandJob?.isActive != true && wakeTests == 0 && stopTests == 0
 
     private fun quietNow(): Boolean {
         val s = graph.settings.current
@@ -449,14 +537,26 @@ class VoiceService : LifecycleService() {
         return quietCached
     }
 
+    private fun armQuietEnd() {
+        val s = graph.settings.current
+        if (!s.quietHours || !quietNow()) return
+        val now = java.time.ZonedDateTime.now()
+        val minutes = QuietHours.minutesUntilEnd(now.hour * 60 + now.minute, s.quietEnd)
+        val at = now.withSecond(0).withNano(0).plusMinutes(minutes.toLong()).toInstant().toEpochMilli()
+        val alarms = getSystemService(android.app.AlarmManager::class.java)
+        val intent = PendingIntent.getForegroundService(this, QUIET_EDGE_REQUEST, Intent(this, VoiceService::class.java).setAction(ACTION_QUIET_EDGE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        if (androidx.core.app.AlarmManagerCompat.canScheduleExactAlarms(alarms)) alarms.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, intent)
+        else alarms.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, intent)
+    }
+
     private fun skipQuietHours() {
         val s = graph.settings.current
         val time = LocalTime.now()
         val minute = time.hour * 60 + time.minute
         if (!s.quietHours || !QuietHours.contains(minute, s.quietStart, s.quietEnd)) return
-        quietSkipUntil = SystemClock.elapsedRealtime() + QuietHours.minutesUntilEnd(minute, s.quietEnd) * 60_000L
+        quietSkipUntil = SystemClock.elapsedRealtime() + minOf(QuietHours.minutesUntilEnd(minute, s.quietEnd), QuietHours.SKIP_MINUTES) * 60_000L
         quietCheckedAt = Long.MIN_VALUE / 2
-        Logger.i("Quiet hours skipped until ${QuietHours.label(s.quietEnd)}")
+        Logger.i("Quiet hours skipped for up to ${QuietHours.SKIP_MINUTES} min")
     }
 
     private fun setPaused(paused: Boolean) {
@@ -491,14 +591,44 @@ class VoiceService : LifecycleService() {
         VoiceBus.update {
             it.copy(templateCount = loaded.size, usableTemplates = usable, speechRecordings = speech.size, falseWakes = falseWakes.count(), wakeArmed = armed, stopPhrases = stopPhrases.list())
         }
+        Labs.copyVoice()
         Logger.i("Wake detector: ${loaded.size} templates, $usable usable, speech ${talk.size}, min level $minLevel dBFS, armed=$armed, stop templates ${stops.size}")
         if (Lab.ON) lifecycleScope.launch(Dispatchers.IO + guard) { reloadSpeakerProfile() }
+        lifecycleScope.launch(Dispatchers.Default + guard) { reloadVerifier(wake.isNotEmpty()) }
+    }
+
+    private suspend fun reloadVerifier(armed: Boolean) = verifierLock.withLock {
+        val takes = if (armed) templates.samplesDir.listFiles { f -> f.name.startsWith("enroll-") || f.name.startsWith("speech-") }.orEmpty() else emptyArray()
+        val key = takes.map { "${it.name}:${it.length()}" }.sorted().joinToString()
+        if (key == verifierKey || !running) return@withLock
+        val started = SystemClock.elapsedRealtime()
+        val next = if (takes.isEmpty()) null else runCatching {
+            val encoder = encoder ?: WakeEncoder(assets).also { encoder = it }
+            WakeVerifier.profile(encoder, templates.samplesDir)?.let { profile ->
+                Logger.i("Wake check: ${profile.templates.size} templates, ${profile.rules}, worst enrolled ${profile.worstEnrolled}, nearest speech ${profile.nearestSpeech}, built in ${SystemClock.elapsedRealtime() - started} ms")
+                val hints = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getSystemService(PerformanceHintManager::class.java) else null
+                WakeVerifier(encoder, profile.rules, profile.templates, hints, ::onWakeChecked) { hit, score -> hits.veto(hit, System.currentTimeMillis(), score) }
+            }
+        }.onFailure { Logger.e("Wake check load failed", it) }.getOrNull()
+        if (next == null) Logger.i("Wake check off")
+        verifier?.close()
+        verifier = next
+        verifierKey = key
+    }
+
+    private fun onWakeChecked(hit: Detection, score: Float) {
+        if (mode != Mode.WAKE || !running) return
+        val now = System.currentTimeMillis()
+        hits.record(hit, now, check = score)
+        onWakeWord(hit.score, now, deferred = false)
     }
 
     private suspend fun reloadSpeakerProfile() = speakerLock.withLock {
         speakerProfile = runCatching { SpeakerProfile.load(this) }.onFailure { Logger.w("Speaker profile failed", it) }.getOrNull()
         Logger.ux("speaker_profile", speakerProfile?.kind ?: "none")
     }
+
+    @Volatile private var micTaken = false
 
     private fun inCall(): Boolean = audio.mode in CallModes.PHONE || (requestMic == null && audio.mode in CallModes.ANY)
 
@@ -514,7 +644,7 @@ class VoiceService : LifecycleService() {
         )
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
-            VoiceBus.update { it.copy(lastError = getString(R.string.error_mic_unavailable)) }
+            VoiceBus.update { it.copy(lastError = getString(R.string.error_mic_unavailable), micError = getString(R.string.error_mic_unavailable)) }
             return false
         }
         val pcm = ShortArray(AudioSpec.CHUNK_SAMPLES)
@@ -531,6 +661,14 @@ class VoiceService : LifecycleService() {
         record.startRecording()
         detector?.reset()
         this.record = record
+        val session = record.audioSessionId
+        val silencing = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+                micSilenced(configs.any { it.clientAudioSessionId == session && it.isClientSilenced })
+            }
+        }
+        audio.registerAudioRecordingCallback(silencing, null)
+        micSilenced(audio.activeRecordingConfigurations.any { it.clientAudioSessionId == session && it.isClientSilenced })
         useMic(graph.audioRoutes.route().wakeInput)
         try {
             while (kotlin.coroutines.coroutineContext.isActive) {
@@ -549,6 +687,7 @@ class VoiceService : LifecycleService() {
                     labsAudioOn = true
                 } else if (labsAudioOn) {
                     labsAudio.cut()
+                    labsHeard.cut()
                     labsAudioOn = false
                 }
                 val reduceNoise = graph.settings.current.reduceNoise
@@ -563,6 +702,7 @@ class VoiceService : LifecycleService() {
                 val levelVoice = graph.settings.current.levelVoice
                 val leveling = mode == Mode.COMMAND && levelVoice
                 val ownSound = cuesPlaying.get() > 0 || SystemClock.elapsedRealtime() < cueEndAt || VoiceBus.status.value.speaking
+                meter.push(sum / n, n.toFloat() / AudioSpec.SAMPLE_RATE, ownSound)
                 if (levelVoice && mode == Mode.WAKE || leveling) leveler.process(chunk, n, if (leveling) leveled else null, track = !ownSound)
                 val now = System.currentTimeMillis()
                 if (now - lastCallCheck > CallModes.POLL_MILLIS) {
@@ -575,7 +715,7 @@ class VoiceService : LifecycleService() {
                     }
                 }
                 val busy = when (mode) {
-                    Mode.WAKE -> graph.agent.busy.value
+                    Mode.WAKE -> graph.agent.attended
                     Mode.ENROLL -> enrollStop != null
                     else -> true
                 }
@@ -589,16 +729,22 @@ class VoiceService : LifecycleService() {
                 }
                 when (mode) {
                     Mode.WAKE, Mode.BUSY -> detector?.let { d ->
-                        val working = mode == Mode.BUSY || graph.agent.busy.value
+                        val working = mode == Mode.BUSY || graph.agent.attended
                         val clean = if (working) cancelEcho(pcm, n) else null
                         val source = clean?.let { cleanPcm } ?: pcm
                         val quiet = if (reduceNoise) suppressNoise(source, n) else null
                         val heard = quiet ?: clean ?: chunk
-                        hits.push(quiet?.let { quietPcm } ?: source, n)
-                        d.accept(heard, graph.settings.current.wakeThreshold, listenForStop = working || stopTests > 0)?.let { detected ->
-                            val hit = if (detected.wake && !voiced()) detected.copy(wake = false, blocked = true) else detected
-                            if (hit.stop) onStopHit(d, hit, now, working) else hits.record(hit, now, idle = !working)
-                            if (hit.wake) onWakeWord(hit.score, now, deferred = working && d.stopArmed)
+                        val heardPcm = if (quiet != null) quietPcm else source
+                        hits.push(heardPcm, n)
+                        if (labsAudioOn) labsHeard.push(heardPcm, n)
+                        val detected = d.accept(heard, graph.settings.current.wakeThreshold, listenForStop = working || stopTests > 0)
+                        val hit = if (detected?.wake == true && !voiced()) detected.copy(wake = false, blocked = true) else detected
+                        val check = verifier
+                        if (working) check?.reset() else check?.accept(heard, n, hit) { hits.recent(WakeVerifier.CONTEXT_SAMPLES) }
+                        if (hit != null) {
+                            val checking = hit.wake && !working && check != null
+                            if (hit.stop) onStopHit(d, hit, now, working) else if (!checking) hits.record(hit, now, idle = !working)
+                            if (hit.wake && !checking) onWakeWord(hit.score, now, deferred = working && d.stopArmed)
                         }
                     }
                     Mode.COMMAND -> {
@@ -612,19 +758,31 @@ class VoiceService : LifecycleService() {
                             commandRecorder.push(pcm, if (leveling) leveledPcm else pcm, n)
                         }
                         hits.push(pcm, n)
+                        verifier?.reset()
                         detector?.let { d ->
-                            val heard = (if (reduceNoise) suppressNoise(pcm, n) else null) ?: chunk
+                            val quiet = if (reduceNoise) suppressNoise(pcm, n) else null
+                            val heard = quiet ?: chunk
+                            if (labsAudioOn) labsHeard.push(if (quiet != null) quietPcm else pcm, n)
                             d.accept(heard, graph.settings.current.wakeThreshold, listenForStop = true, listenForWake = false)
                                 ?.takeIf { it.stop }?.let { onStopHit(d, it, now, working = true) }
                         }
                     }
-                    Mode.ENROLL -> feedEnrollment(pcm, n, chunk)
+                    Mode.ENROLL -> {
+                        labsHeard.cut()
+                        feedEnrollment(pcm, n, chunk)
+                    }
                 }
-                pace.preferEfficiency(mode == Mode.WAKE && !graph.agent.busy.value)
-                pace.report(System.nanoTime() - workStart, n)
+                pace.preferEfficiency(mode == Mode.WAKE && !graph.agent.attended)
+                val worked = System.nanoTime() - workStart
+                micChunks++
+                micNanos += worked
+                pace.report(worked, n)
             }
         } finally {
+            audio.unregisterAudioRecordingCallback(silencing)
+            micSilenced(false)
             labsAudio.cut()
+            labsHeard.cut()
             this.record = null
             echo?.release()
             runCatching { record.stop() }
@@ -676,11 +834,11 @@ class VoiceService : LifecycleService() {
         return quietSamples
     }
 
-    private fun voiced(): Boolean {
+    private fun voiced(samples: Int = VOICED_SAMPLES, what: String = "Wake"): Boolean {
         val vad = vad ?: return true
-        val windows = runCatching { vad.speechWindows(hits.recent(VOICED_SAMPLES), GATE_SPEECH_PROBABILITY) }
-            .onFailure { Logger.w("Wake voice check failed", it) }.getOrNull() ?: return true
-        if (windows < MIN_VOICED_WINDOWS) Logger.i("Wake ignored: no voice ($windows speech windows)")
+        val windows = runCatching { vad.speechWindows(hits.recent(samples), GATE_SPEECH_PROBABILITY) }
+            .onFailure { Logger.w("$what voice check failed", it) }.getOrNull() ?: return true
+        if (windows < MIN_VOICED_WINDOWS) Logger.i("$what ignored: no voice ($windows speech windows)")
         return windows >= MIN_VOICED_WINDOWS
     }
 
@@ -717,7 +875,7 @@ class VoiceService : LifecycleService() {
                 cancelCommand()
                 AssistantSession.hideShown()
             }
-            playEarcon(if (working) Earcon.ERROR else Earcon.DONE)
+            playEarcon(if (working) Earcon.CLOSE else Earcon.DONE)
         }
     }
 
@@ -728,6 +886,13 @@ class VoiceService : LifecycleService() {
         val detected = vad?.accept(chunk) ?: energyProbability(chunk)
         val chunkMillis = n * 1000L / AudioSpec.SAMPLE_RATE
         val inBeep = sink.elapsedMillis < sink.beepMillis
+        VoiceBus.hearing(
+            Hearing(
+                level = if (inBeep) 0f else meter.level(detected >= SPEECH_PROBABILITY),
+                voice = sink.speechStarted,
+                fading = if (sink.speechStarted) 0f else (1 - (sink.noSpeechMillis - sink.elapsedMillis) / FADING_MILLIS).coerceIn(0f, 1f),
+            ),
+        )
         val probability = if (inBeep) (SILENCE_PROBABILITY + SPEECH_PROBABILITY) / 2 else detected
         sink.gate?.accept(raw.takeUnless { inBeep }, n, !inBeep && detected >= GATE_SPEECH_PROBABILITY)
         if (sink.gate?.gone == true && sink.endpoint.isCompleted) {
@@ -747,7 +912,7 @@ class VoiceService : LifecycleService() {
             sink.session.speech()
             if (warmOnSpeech) {
                 warmOnSpeech = false
-                lifecycleScope.launch(guard) { graph.agent.warmUp() }
+                lifecycleScope.launch(guard) { graph.agent.warmUp(sameChat) }
             }
             sink.speechStarted = true
             sink.silenceMillis = 0
@@ -782,9 +947,11 @@ class VoiceService : LifecycleService() {
         val previous = commandJob
         VoiceBus.update { it.copy(lastTrigger = source) }
         speaker.stop()
+        val hold = graph.playback.reserve()
+        val chatOpen = MainActivity.chatOnScreen && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
         commandJob = lifecycleScope.launch(guard) {
             previous?.cancelAndJoin()
-            runCommand(source, readAloud, followUp)
+            runCommand(source, readAloud, followUp, hold, chatOpen)
         }
         micDemand.trySend(Unit)
         val settings = graph.settings.current
@@ -792,7 +959,7 @@ class VoiceService : LifecycleService() {
             if (settings.listeningPaused) lifecycleScope.launch(guard) { graph.settings.update { it.copy(listeningPaused = false) } }
             skipQuietHours()
         }
-        if (settings.wakeOverlay && source in OVERLAY_SOURCES) showOverlay(screenOn = source in SCREEN_ON_SOURCES && settings.wakeScreenOn)
+        if (settings.wakeOverlay && source in OVERLAY_SOURCES && (source != TriggerSource.CHAT || readAloud == null)) showOverlay(screenOn = source in SCREEN_ON_SOURCES && settings.wakeScreenOn)
     }
 
     private suspend fun deliverUpdates() {
@@ -800,12 +967,12 @@ class VoiceService : LifecycleService() {
             val update = graph.inbox.pending.first { it.isNotEmpty() }.first()
             val s = graph.settings.current
             when {
-                !s.speakUpdates || System.currentTimeMillis() - update.receivedAt > AgentInbox.SPEAK_WITHIN_MILLIS -> graph.inbox.notifyOnly(update)
+                !s.spokenReplies || System.currentTimeMillis() - update.receivedAt > AgentInbox.SPEAK_WITHIN_MILLIS -> graph.inbox.notifyOnly(update)
                 quietNow() || doNotDisturb() -> {
                     Logger.i("Agent update not spoken: quiet hours or Do not disturb")
                     graph.inbox.notifyOnly(update)
                 }
-                mode == Mode.ENROLL || commandJob?.isActive == true || graph.agent.busy.value || inCall() -> delay(UPDATE_RETRY_MILLIS)
+                mode == Mode.ENROLL || commandJob?.isActive == true || graph.agent.attended || inCall() -> delay(UPDATE_RETRY_MILLIS)
                 graph.inbox.take(update) -> {
                     Logger.i("Agent update spoken")
                     graph.conversation.open(update.chatId)
@@ -825,7 +992,13 @@ class VoiceService : LifecycleService() {
             putBoolean(AssistantSession.EXTRA_SCREEN_ON, screenOn)
             putBoolean(AssistantSession.EXTRA_FOLLOW_UP, followUp)
         }
-        runCatching { service.showSession(args, 0) }.onFailure { Logger.w("Overlay showSession failed", it) }
+        runCatching { service.showSession(args, 0) }
+            .onSuccess { AssistantSession.expect() }
+            .onFailure { Logger.w("Overlay showSession failed", it) }
+    }
+
+    private fun showFollowUpOverlay() {
+        if (graph.settings.current.wakeOverlay && !AssistantSession.isShown && getSystemService(PowerManager::class.java).isInteractive) showOverlay(screenOn = false, followUp = true)
     }
 
     private fun sendNow() {
@@ -845,7 +1018,7 @@ class VoiceService : LifecycleService() {
             Logger.i("Turn ended by button")
             endedByButton = true
             asking?.let {
-                it.unanswered = true
+                it.unanswered = Unanswered.STOPPED
                 it.answer.complete(false)
             }
         }
@@ -873,20 +1046,20 @@ class VoiceService : LifecycleService() {
         VoiceBus.update { it.copy(lastCancelAt = SystemClock.elapsedRealtime()) }
         dropResend()
         commandJob?.cancel()
-        graph.agent.cancel()
+        graph.agent.cancelAttended()
         graph.launcher.cancelPending()
         speaker.stop()
     }
 
-    private suspend fun runCommand(source: TriggerSource, readAloud: String?, followUp: Boolean) {
+    private suspend fun runCommand(source: TriggerSource, readAloud: String?, followUp: Boolean, hold: Long, chatOpen: Boolean) {
         acquireWakeLock()
         try {
             Logger.i("Voice turn from $source")
             Logger.ux("turn_start", source)
-            slowNoticeGiven = false
             muted = false
             endedByButton = false
             holdForAttach = false
+            sameChat = chatOpen || source == TriggerSource.CHAT || source == TriggerSource.AGENT
             graph.settings.current.let { s ->
                 if (s.sendContext) lifecycleScope.launch(guard) { graph.device.prefetch(s.contextFields, s.language) }
                 if (s.sttEngine == SttEngine.GEMINI) lifecycleScope.launch(Dispatchers.IO + guard) { runCatching { GeminiOnDevice.recognizer(s.language).warmup() } }
@@ -902,12 +1075,18 @@ class VoiceService : LifecycleService() {
             } else {
                 VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
                 if (source == TriggerSource.AGENT) playEarcon(Earcon.NOTICE)
-                speak(readAloud)
-                val seconds = graph.settings.current.followUpSeconds.takeIf { it > 0 } ?: if (muted || source == TriggerSource.AGENT) SILENCED_LISTEN_SECONDS else 0
+                val skipped = muted || !graph.settings.current.spokenReplies
+                val cut = speak(readAloud)
+                if (source == TriggerSource.AGENT && (skipped || cut || speaker.silent)) {
+                    graph.notices.update(graph.conversation.current.value, readAloud, onScreen = true)
+                    return
+                }
+                val seconds = graph.settings.current.followUpSeconds.takeIf { it > 0 } ?: if (muted) SILENCED_LISTEN_SECONDS else 0
                 if (!muted && (!followUp || seconds <= 0)) return
                 if (inCall() || endedByButton) return
                 muted = false
-                listen(seconds * 1000L, earcon = true).also { if (it.isBlank() && failedAudio == null) return }
+                showFollowUpOverlay()
+                listen(seconds * 1000L, earcon = true, followUp = true).also { if (it.isBlank() && failedAudio == null) return }
             }
             if (holdForAttach) {
                 heldText = text
@@ -916,52 +1095,91 @@ class VoiceService : LifecycleService() {
                 return
             }
             val settings = graph.settings.current
-            if (source == TriggerSource.WAKE_WORD && readAloud == null && text.isNotBlank() &&
-                JunkTranscript.isJunk(text, listOf(settings.language) + settings.extraLanguages)
-            ) {
-                Logger.content("Wake turn dropped, no request in", text)
-                playEarcon(Earcon.ERROR)
+            val languages = listOf(settings.language) + settings.extraLanguages
+            val junk = when {
+                text.isBlank() -> false
+                source == TriggerSource.WAKE_WORD && readAloud == null -> JunkTranscript.isJunk(text, languages)
+                source == TriggerSource.AGENT -> JunkTranscript.isNoise(text, languages)
+                else -> false
+            }
+            if (junk) {
+                Logger.content("Turn dropped, no request in", text)
+                playEarcon(Earcon.CLOSE)
                 return
             }
+            var sttRetried = false
             while (true) {
                 acquireWakeLock()
                 muted = false
                 val unsent = failedAudio
                 failedAudio = null
                 if (text.isBlank() && unsent != null) {
-                    queueResend(Resend(null, unsent, SystemClock.elapsedRealtime()))
-                    speak(spoken(R.string.voice_resend_queued))
+                    val offline = !NetworkInfo.present(this@VoiceService)
+                    queueResend(Resend(null, unsent, SystemClock.elapsedRealtime(), if (offline) DeliveryFailure.OFFLINE else DeliveryFailure.UNREACHABLE, sttDown = !offline, chatId = openChat()))
+                    speak(spoken(if (offline) R.string.voice_resend_queued else R.string.voice_resend_queued_stt), force = true)
                     break
                 }
                 if (text.isBlank()) {
-                    if (!inCall()) playEarcon(Earcon.ERROR)
+                    val problem = sttProblem
+                    if (problem == SttProblem.FAILED && !sttRetried && !inCall()) {
+                        sttRetried = true
+                        text = takeHeld(listen(NO_SPEECH_MILLIS, earcon = true))
+                        if (text.isNotBlank() || failedAudio != null) continue
+                    } else if (problem == null && !inCall()) {
+                        noRequest()
+                    }
                     break
                 }
                 if (isStopText(text)) {
                     Logger.content("Stop phrase in transcript", text)
                     dropResend()
-                    playEarcon(Earcon.ERROR)
+                    playEarcon(Earcon.CLOSE)
+                    break
+                }
+                if (isRepeatText(text)) {
+                    Logger.content("Repeat request", text)
+                    val last = graph.conversation.current.value.turns.lastOrNull { it.status == TurnStatus.ANSWERED && it.reply.isNotBlank() }
+                    VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
+                    speak(last?.reply ?: spoken(R.string.voice_nothing_to_repeat), force = true)
                     break
                 }
                 VoiceBus.update { it.copy(phase = VoicePhase.THINKING, partial = text) }
+                val spokeBefore = graph.settings.current.spokenReplies
                 val turn = runWithHold(text)
+                if (spokeBefore && !graph.settings.current.spokenReplies) speak(spoken(R.string.voice_replies_off), force = true)
                 if (turn.quiet) break
-                VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
-                if (!turn.undelivered) resend = null
-                if (turn.undelivered) {
-                    queueResend(Resend(text, null, SystemClock.elapsedRealtime()))
-                    speak(spoken(R.string.voice_resend_queued))
+                if (turn.ended && turn.status == TurnStatus.ANSWERED && turn.reply.isBlank()) {
+                    Logger.ux("conversation_end")
+                    VoiceBus.update { it.copy(lastCancelAt = SystemClock.elapsedRealtime()) }
+                    playEarcon(Earcon.CLOSE)
                     break
                 }
-                if (!turn.replySpoken) speak(if (turn.status == TurnStatus.FAILED) turn.reply.ifBlank { spoken(R.string.voice_error_check_chat) } else turn.reply)
+                VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
+                if (turn.undelivered) {
+                    val reason = turn.failure ?: DeliveryFailure.UNREACHABLE
+                    queueResend(Resend(text, null, SystemClock.elapsedRealtime(), reason, chatId = openChat(), turnId = turn.id))
+                    speak(spoken(queuedMessage(reason)), force = true)
+                    break
+                }
+                if (turn.status == TurnStatus.WAITING) {
+                    speak(spoken(R.string.voice_will_continue), force = true)
+                    break
+                }
+                if (!turn.replySpoken && speak(if (turn.status == TurnStatus.FAILED) turn.reply.ifBlank { spoken(R.string.voice_error_check_chat) } else turn.reply, force = turn.status == TurnStatus.FAILED && !muted)) graph.agent.unheard(turn)
+                if (turn.ended) {
+                    Logger.ux("conversation_end")
+                    playEarcon(Earcon.CLOSE)
+                    break
+                }
                 val silenced = muted
                 val followUp = graph.settings.current.followUpSeconds.takeIf { it > 0 } ?: if (silenced) SILENCED_LISTEN_SECONDS else 0
                 if (!silenced && (turn.status != TurnStatus.ANSWERED || followUp <= 0)) break
                 if (inCall() || endedByButton) break
                 muted = false
-                if (graph.settings.current.wakeOverlay && !AssistantSession.isShown && getSystemService(PowerManager::class.java).isInteractive) showOverlay(screenOn = false, followUp = true)
+                showFollowUpOverlay()
                 Logger.ux("follow_up", followUp)
-                text = listen(followUp * 1000L, earcon = true)
+                sameChat = true
+                text = listen(followUp * 1000L, earcon = true, followUp = true)
                 if (holdForAttach) {
                     heldText = text
                     heldAt = SystemClock.elapsedRealtime()
@@ -991,13 +1209,14 @@ class VoiceService : LifecycleService() {
             commandSink = null
             VoiceBus.update { it.copy(phase = if (running) VoicePhase.WAITING else VoicePhase.OFF, partial = "") }
             micDemand.trySend(Unit)
-            withContext(NonCancellable) { graph.playback.release() }
+            withContext(NonCancellable) { graph.playback.release(hold) }
             releaseWakeLock()
         }
     }
 
     private suspend fun runWithHold(text: String): Turn = coroutineScope {
-        val lines = Channel<String>(Channel.UNLIMITED)
+        lastVoiceActivity = monotonicMillis()
+        val lines = Channel<Line>(Channel.UNLIMITED)
         var spoken = false
         var talking = false
         var holdLine: String? = null
@@ -1007,34 +1226,81 @@ class VoiceService : LifecycleService() {
                 if (confirming) continue
                 spoken = true
                 talking = true
-                current = line
-                speak(line)
+                current = line.text
+                speak(line.text, local = line.local)
                 current = null
                 talking = false
             }
         }
+        val thinking = { VoiceBus.status.value.phase == VoicePhase.THINKING }
+        val agentWorking = { thinking() && graph.agent.delivery.value == Delivery.ACCEPTED }
         val pulse = launch {
-            waitingCues(onlyWhen = { !talking && VoiceBus.status.value.phase == VoicePhase.THINKING && (!resending || graph.agent.delivery.value == Delivery.ACCEPTED) })
+            waitingCues(onlyWhen = { !talking && thinking() && (!resending || graph.agent.delivery.value == Delivery.ACCEPTED) })
+        }
+        val notices = launch {
+            if (resending) return@launch
+            val given = mutableSetOf<Long>()
+            graph.agent.wait.collectLatest { wait ->
+                if (wait == null || wait.request in given) return@collectLatest
+                val id = when (wait.cause) {
+                    WaitCause.RETRY_NETWORK -> R.string.voice_retry_network
+                    WaitCause.RETRY_SERVER -> R.string.voice_retry_server
+                    WaitCause.CONNECTING, WaitCause.UPLOADING -> {
+                        delay((wait.since + SLOW_NETWORK_MILLIS - monotonicMillis()).coerceAtLeast(0))
+                        R.string.voice_network_slow
+                    }
+                    WaitCause.RECONNECTING -> {
+                        delay((wait.since + SLOW_NETWORK_MILLIS - monotonicMillis()).coerceAtLeast(0))
+                        R.string.voice_reconnecting
+                    }
+                    WaitCause.SERVER -> return@collectLatest
+                }
+                given += wait.request
+                lines.trySend(Line(spoken(id), local = true))
+            }
         }
         val hold = launch {
             delay(graph.settings.current.holdSeconds * 1000L)
-            if (!spoken && VoiceBus.status.value.phase == VoicePhase.THINKING && (!resending || graph.agent.delivery.value == Delivery.ACCEPTED)) {
+            graph.agent.delivery.first { it == Delivery.ACCEPTED }
+            if (!spoken && agentWorking()) {
                 holdPhrase()?.let {
                     holdLine = it
-                    lines.trySend(it)
+                    lines.trySend(Line(it))
                 }
             }
         }
-        if (!resending) DeviceHaptics.sent(this@VoiceService)
-        graph.agent.cancel()
+        val lateHold = launch {
+            if (graph.settings.current.holdPhrases?.isEmpty() == true) return@launch
+            val late = spoken(R.string.voice_hold_late)
+            while (true) {
+                delay(LATE_HOLD_CHECK_MILLIS)
+                if (talking || !agentWorking() || monotonicMillis() - lastVoiceActivity < LATE_HOLD_MILLIS) continue
+                holdLine = late
+                lines.trySend(Line(late))
+                return@launch
+            }
+        }
+        val sentTick = launch {
+            if (resending) return@launch
+            graph.agent.delivery.first { it == Delivery.ACCEPTED }
+            DeviceHaptics.sent(this@VoiceService)
+        }
         val turn = graph.agent.run(
-            text, TurnSource.VOICE,
+            text, TurnSource.VOICE, sameChat,
             onProgress = { line ->
                 hold.cancel()
-                lines.trySend(line)
+                lines.trySend(Line(line))
+            },
+            beforeQuiet = { line ->
+                hold.cancel()
+                lateHold.cancel()
+                notices.cancel()
+                speak(line)
             },
             onQuiet = {
                 hold.cancel()
+                lateHold.cancel()
+                notices.cancel()
                 pulse.cancel()
                 lines.close()
                 voice.cancel()
@@ -1042,16 +1308,24 @@ class VoiceService : LifecycleService() {
                 VoiceBus.update { it.copy(phase = VoicePhase.WAITING, partial = "") }
             },
         )
+        notices.cancel()
+        sentTick.cancel()
         hold.cancel()
+        lateHold.cancel()
         pulse.cancel()
         lines.close()
-        if (current != null && current == holdLine) speaker.stop()
+        if (current != null && current == holdLine) {
+            val at = VoiceBus.speech.value.spokenTo
+            withTimeoutOrNull(HOLD_WORD_END_MILLIS) { VoiceBus.speech.first { it.spokenTo != at || it.text.isEmpty() } }
+            if (current != null && current == holdLine) speaker.stop()
+        }
         voice.join()
         turn
     }
 
-    private suspend fun listen(noSpeechMillis: Long, earcon: Boolean, quickAnswer: Boolean = false): String {
-        VoiceBus.update { it.copy(phase = VoicePhase.LISTENING, partial = "", lastError = null) }
+    private suspend fun listen(noSpeechMillis: Long, earcon: Boolean, quickAnswer: Boolean = false, followUp: Boolean = false): String {
+        VoiceBus.hearing(Hearing())
+        VoiceBus.update { it.copy(phase = VoicePhase.LISTENING, partial = "", lastError = null, followUp = followUp) }
         mode = Mode.BUSY
         val route = graph.audioRoutes.route()
         val usesComm = route.requestInput?.needsCommunication == true
@@ -1095,6 +1369,7 @@ class VoiceService : LifecycleService() {
         val settings = graph.settings.current
         val engine = sttEngine()
         latestPartial = ""
+        sttProblem = null
         val session = try {
             engine.start(settings.language, settings.extraLanguages) { partial ->
                 latestPartial = partial
@@ -1103,6 +1378,8 @@ class VoiceService : LifecycleService() {
         } catch (e: Exception) {
             Logger.w("STT start failed", e)
             VoiceBus.update { it.copy(lastError = e.message) }
+            sttProblem = SttProblem.UNAVAILABLE
+            if (!holdForAttach) speak(spoken(R.string.voice_stt_unavailable), force = true)
             return ""
         }
         vad?.reset()
@@ -1185,6 +1462,7 @@ class VoiceService : LifecycleService() {
             commandSink = null
             gate?.close()
             lastListenEndAt = SystemClock.elapsedRealtime()
+            lastVoiceActivity = monotonicMillis()
             commandRecorder.put("gainDbAtEnd", leveler.gainDb.toDouble())
             onListenEnd(cancelled)
         }
@@ -1213,13 +1491,25 @@ class VoiceService : LifecycleService() {
                 val missing = (it as? SttException)?.languageMissing == true
                 VoiceBus.update { s -> s.copy(lastError = it.message, speechLanguageMissing = missing || s.speechLanguageMissing) }
                 failedAudio = session.recorded()?.takeIf { _ -> !missing && it is IOException }
-                if (failedAudio == null && !holdForAttach) speak(spoken(if (missing) R.string.voice_language_missing else R.string.voice_stt_failed))
+                if (failedAudio == null) sttProblem = if (missing) SttProblem.UNAVAILABLE else SttProblem.FAILED
+                if (failedAudio == null && !holdForAttach) speak(spoken(if (missing) R.string.voice_language_missing else R.string.voice_stt_failed), force = true)
             }
             .getOrDefault("")
             .let { text -> if (JunkTranscript.isHallucination(text)) "".also { Logger.i("Dropped a known STT hallucination") } else text }
             .also { text -> Logger.content("Heard", text) }
             .also { text -> commandRecorder.finish(text) }
-            .let { text -> if (settings.sttCleanup && !quickAnswer && !holdForAttach && text.isNotBlank()) GeminiOnDevice.clean(text).also { Logger.content("Cleaned", it) } else text }
+            .let { text ->
+                if (settings.sttCleanup && !quickAnswer && !holdForAttach && text.isNotBlank()) {
+                    val cleaning = lifecycleScope.launch(guard) { waitingCues { true } }
+                    try {
+                        GeminiOnDevice.clean(text).also { Logger.content("Cleaned", it) }
+                    } finally {
+                        cleaning.cancel()
+                    }
+                } else {
+                    text
+                }
+            }
     }
 
     private fun agentSaidStop(): Boolean {
@@ -1240,9 +1530,24 @@ class VoiceService : LifecycleService() {
             val echo = !cleaned && agentVoiceMatches(detector, hit)
             hits.record(hit, now, idle = !working, echo = echo)
             if (echo) return@launch
+            if (!listening && !voiced(STOP_VOICED_SAMPLES, "Stop phrase")) return@launch
             if (listening && !partialHasStopPhrase()) return@launch
+            if (!listening && !cleaned && stopTests == 0 && !clipHasStopPhrase()) return@launch
             withContext(Dispatchers.Main) { onStopPhrase(now, working) }
         }
+    }
+
+    private suspend fun clipHasStopPhrase(): Boolean {
+        val s = graph.settings.current
+        return clipHas(VoiceBus.status.value.stopPhrases.map { it.label }, listOf(s.agentName, s.wakePhrase), "Stop phrase")
+    }
+
+    private suspend fun clipHas(labels: List<String>, ignored: List<String>, what: String): Boolean {
+        delay(PHRASE_AFTER_MILLIS)
+        val clip = hits.recent(PHRASE_CLIP_SAMPLES).let { f -> ShortArray(f.size) { (f[it] * 32768f).coerceIn(-32768f, 32767f).toInt().toShort() } }
+        val text = transcribeClip(clip) ?: return true
+        return StopText.contains(text, labels, ignored)
+            .also { if (!it) Logger.content("$what ignored: the audio does not contain it", text) }
     }
 
     private suspend fun partialHasStopPhrase(): Boolean {
@@ -1259,7 +1564,7 @@ class VoiceService : LifecycleService() {
             if (!found) delay(GRACE_POLL_MILLIS)
         }
         if (!found && sawText) Logger.i("Stop phrase ignored: the live transcript does not contain it")
-        return found || !sawText
+        return found || (!sawText && clipHasStopPhrase())
     }
 
     private fun agentVoiceMatches(detector: AcousticWakeDetector, hit: Detection): Boolean {
@@ -1274,6 +1579,12 @@ class VoiceService : LifecycleService() {
     private fun isStopText(text: String): Boolean {
         val s = graph.settings.current
         return StopText.matches(text, VoiceBus.status.value.stopPhrases.map { it.label }, listOf(s.agentName, s.wakePhrase))
+    }
+
+    private fun isRepeatText(text: String): Boolean {
+        val s = graph.settings.current
+        val phrases = (listOf(s.language) + s.extraLanguages).flatMap { Languages.resources(this, it).getStringArray(R.array.voice_repeat_phrases).toList() }
+        return StopText.matches(text, phrases, listOf(s.agentName, s.wakePhrase))
     }
 
     private suspend fun confirmByVoice(request: ConfirmationRequest) {
@@ -1295,8 +1606,8 @@ class VoiceService : LifecycleService() {
     }
 
     private suspend fun askAndListen(request: ConfirmationRequest) {
-        if (endedByButton) {
-            request.unanswered = true
+        if (endedByButton || inCall()) {
+            request.unanswered = if (inCall()) Unanswered.IN_CALL else Unanswered.STOPPED
             request.answer.complete(false)
             return
         }
@@ -1312,14 +1623,21 @@ class VoiceService : LifecycleService() {
         VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
         speak(request.prompt, force = true)
         var reprompted = true
+        var failures = 0
         repeat(2) {
             if (!reprompted) speak(spoken(R.string.voice_confirm_again), force = true)
             reprompted = false
+            if (inCall()) {
+                request.unanswered = Unanswered.IN_CALL
+                request.answer.complete(false)
+                return
+            }
             val heard = listen(CONFIRM_TIMEOUT_MILLIS, earcon = true, quickAnswer = true)
             holdForAttach = false
-            if (failedAudio != null) {
+            if (failedAudio != null || sttProblem != null) {
                 failedAudio = null
-                speak(spoken(R.string.voice_stt_failed), force = true)
+                failures++
+                if (sttProblem == null) speak(spoken(R.string.voice_stt_failed), force = true)
                 reprompted = true
                 return@repeat
             }
@@ -1339,17 +1657,17 @@ class VoiceService : LifecycleService() {
                 return
             }
         }
-        request.unanswered = true
+        request.unanswered = if (failures >= 2) Unanswered.NOT_UNDERSTOOD else Unanswered.NO_ANSWER
         request.answer.complete(false)
     }
 
-    private suspend fun speak(raw: String, force: Boolean = false) {
-        if ((muted || !graph.settings.current.spokenReplies) && !force) return
+    private suspend fun speak(raw: String, force: Boolean = false, local: Boolean = false): Boolean {
+        if ((muted || !graph.settings.current.spokenReplies) && !force) return false
         val ticket = speaker.ticket()
         val text = SpeechText.clean(raw)
-        if (text.isBlank()) return
+        if (text.isBlank()) return false
         val settings = graph.settings.current
-        val cloud = SpeechSource.from(settings)?.takeUnless { it is CloudVoice && LinkSpeed.slow(this) }
+        val cloud = SpeechSource.from(settings)?.takeUnless { local || (it is CloudVoice && LinkSpeed.slowDownlink(this)) }
         val language = if (settings.extraLanguages.isEmpty() || text.length < SHORT_REPLY_CHARS) settings.language else {
             ReplyLanguage.detect(this, text, listOf(settings.language) + settings.extraLanguages)
                 .takeIf { it == settings.language || cloud != null || speaker.speaks(it) } ?: settings.language
@@ -1364,6 +1682,7 @@ class VoiceService : LifecycleService() {
             try {
                 speaker.speak(text, language, voice, settings.speechRate, cloud, route, ticket, route.speechGain(settings.phoneVolume))
                 if (speaker.silent) playEarcon(Earcon.ERROR, route)
+                return speaker.cut
             } finally {
                 detector?.let { d ->
                     if (VoiceBus.status.value.stopPhrases.isNotEmpty()) {
@@ -1372,6 +1691,7 @@ class VoiceService : LifecycleService() {
                 }
                 buttons.disarm()
                 cueEndAt = SystemClock.elapsedRealtime() + CUE_ECHO_MILLIS
+                lastVoiceActivity = monotonicMillis()
                 VoiceBus.update { it.copy(speaking = false) }
                 Logger.ux("speak_end")
             }
@@ -1379,90 +1699,161 @@ class VoiceService : LifecycleService() {
     }
 
     private suspend fun waitingCues(onlyWhen: () -> Boolean) {
-        val started = SystemClock.elapsedRealtime()
         while (true) {
             delay(PULSE_MILLIS)
             if (!onlyWhen()) continue
-            val delivery = graph.agent.delivery.value
-            val waiting = VoiceBus.status.value.phase == VoicePhase.TRANSCRIBING || delivery == Delivery.SENDING || delivery == Delivery.RETRYING
-            playEarcon(if (waiting) Earcon.WAITING else Earcon.PULSE)
-            val slow = delivery == Delivery.RETRYING || SystemClock.elapsedRealtime() - started > SLOW_NETWORK_MILLIS
-            if (waiting && slow && !slowNoticeGiven) {
-                slowNoticeGiven = true
-                speak(spoken(R.string.voice_network_slow))
-            }
+            val waiting = VoiceBus.status.value.phase == VoicePhase.TRANSCRIBING || graph.agent.wait.value != null
+            val route = graph.audioRoutes.route()
+            playEarcon(if (waiting) Earcon.WAITING else Earcon.PULSE, route, boost = if (route.car || route.output != null) EXTERNAL_PULSE_BOOST else 1f)
         }
     }
 
+    private class Line(val text: String, val local: Boolean = false)
+
+    private fun openChat(): String? = if (sameChat) graph.conversation.current.value.id else null
+
     private fun dropResend() {
-        resend?.let { Logger.content("Queued resend dropped", it.text ?: "audio") }
-        resend = null
+        resends.forEach {
+            Logger.content("Queued resend dropped", it.text ?: "audio")
+            it.turnId?.let(graph.agent::withdraw)
+        }
+        resends.clear()
     }
 
-    private fun queueResend(pending: Resend, now: Boolean = true) {
-        resend = pending
+    private fun queuedMessage(reason: DeliveryFailure): Int = when (reason) {
+        DeliveryFailure.OFFLINE -> R.string.voice_resend_queued
+        DeliveryFailure.UNREACHABLE -> R.string.voice_resend_queued_unreachable
+        DeliveryFailure.STALLED -> R.string.voice_resend_queued_stalled
+    }
+
+    private fun queueResend(pending: Resend, now: Boolean = true, first: Boolean = false) {
+        if (first) resends.addFirst(pending) else resends.addLast(pending)
         if (now) resendSignal.trySend(Unit)
         if (resendJob?.isActive == true) return
         resendJob = lifecycleScope.launch(guard) {
             while (true) {
-                val waiting = resend ?: break
+                val waiting = resends.peekFirst() ?: break
                 if (SystemClock.elapsedRealtime() - waiting.at > RESEND_WINDOW_MILLIS) {
                     Logger.i("Resend window over, dropping: ${waiting.text ?: "audio"}")
-                    resend = null
-                    break
+                    resends.remove(waiting)
+                    waiting.turnId?.let { id -> graph.conversation.update(id) { it.copy(status = TurnStatus.CANCELLED, stopReason = StopReason.EXPIRED) } }
+                    graph.agent.missed(waiting.text, waiting.askedAt)
+                    graph.notices.dropped(waiting.text ?: spoken(R.string.voice_resend_dropped_audio))
+                    continue
                 }
                 withTimeoutOrNull(RESEND_BACKOFF_MILLIS[minOf(waiting.attempts, RESEND_BACKOFF_MILLIS.lastIndex)]) { resendSignal.receive() }
-                val next = resend ?: break
-                if (commandJob?.isActive == true || inCall() || !networkOnline()) continue
-                resend = null
-                commandJob = lifecycleScope.launch(guard) { runResend(next) }
+                val next = resends.peekFirst() ?: break
+                if (askedAgain(next)) {
+                    Logger.content("Queued request asked again, dropped", next.text.orEmpty())
+                    resends.remove(next)
+                    next.turnId?.let(graph.conversation::drop)
+                    continue
+                }
+                if (commandJob?.isActive == true || graph.agent.attended || inCall() || !ready(next)) continue
+                resends.remove(next)
+                val hold = graph.playback.reserve()
+                commandJob = lifecycleScope.launch(guard) { runResend(next, hold) }
                 commandJob?.join()
             }
         }
     }
 
-    private suspend fun runResend(pending: Resend) {
+    private fun askedAgain(pending: Resend): Boolean {
+        val text = pending.text?.let(::normalized) ?: return false
+        return (listOf(graph.conversation.current.value) + graph.conversation.chats.value)
+            .flatMap { it.turns }
+            .any { it.id > pending.askedAt && it.status == TurnStatus.ANSWERED && normalized(it.input) == text }
+    }
+
+    private fun normalized(text: String): String = text.lowercase().filter { it.isLetterOrDigit() }
+
+    private suspend fun ready(pending: Resend): Boolean {
+        if (!NetworkInfo.present(this)) return false
+        if (pending.reason == DeliveryFailure.OFFLINE) return true
+        val settings = graph.settings.current
+        return Http.reachable(if (pending.sttDown) settings.sttCloud.baseUrl else settings.baseUrl)
+    }
+
+    private suspend fun runResend(pending: Resend, hold: Long) {
         acquireWakeLock()
         resending = true
         try {
             Logger.content("Resending (attempt ${pending.attempts + 1})", pending.text ?: "${pending.audio?.size} samples")
             val text = pending.text ?: pending.audio?.let { audio ->
-                transcribeLater(audio) ?: return queueResend(Resend(null, audio, pending.at, pending.attempts + 1), now = false)
+                val heard = transcribeLater(audio)
+                if (heard == null) {
+                    val offline = !NetworkInfo.present(this)
+                    return queueResend(pending.retry(if (offline) DeliveryFailure.OFFLINE else DeliveryFailure.UNREACHABLE, sttDown = !offline), now = false, first = true)
+                }
+                heard
             } ?: return
-            if (text.isBlank()) return
+            if (text.isBlank()) {
+                if (pending.audio != null) graph.notices.dropped(spoken(R.string.voice_resend_dropped_audio))
+                return
+            }
+            pending.chatId?.let(graph.conversation::open)
+            pending.turnId?.let(graph.conversation::drop)
+            sameChat = pending.chatId != null && graph.conversation.current.value.id == pending.chatId
+            val gated = quietNow() || doNotDisturb()
             graph.playback.hold()
             val turn = coroutineScope {
                 val announce = launch {
-                    if (pending.text == null) speak(spoken(R.string.voice_resend_now))
-                    else graph.agent.delivery.first { it == Delivery.ACCEPTED }.also { speak(spoken(R.string.voice_resend_now)) }
+                    graph.agent.delivery.first { it == Delivery.ACCEPTED }
+                    if (gated) return@launch
+                    speak(
+                        spoken(
+                            when {
+                                pending.sttDown || pending.reason == DeliveryFailure.STALLED -> R.string.voice_resend_sent
+                                pending.reason == DeliveryFailure.OFFLINE -> R.string.voice_resend_now
+                                else -> R.string.voice_resend_now_reachable
+                            },
+                        ),
+                    )
                 }
                 VoiceBus.update { it.copy(phase = VoicePhase.THINKING, partial = text) }
                 runWithHold(text).also { announce.cancel() }
             }
-            if (turn.undelivered) return queueResend(Resend(text, null, pending.at, pending.attempts + 1), now = false)
-            if (turn.quiet) return
+            if (turn.undelivered) return queueResend(pending.retry(turn.failure ?: DeliveryFailure.UNREACHABLE, text = text, audio = null, sttDown = false, turnId = turn.id), now = false, first = true)
+            if (turn.quiet || turn.status == TurnStatus.WAITING) return
+            if (gated) {
+                if (!turn.replySpoken) graph.agent.unheard(turn)
+                return
+            }
             VoiceBus.update { it.copy(phase = VoicePhase.SPEAKING) }
-            if (!turn.replySpoken) speak(turn.reply)
+            if (!turn.replySpoken && speak(spoken(R.string.voice_resend_reply, text.take(RESEND_QUOTE_CHARS), turn.reply))) graph.agent.unheard(turn)
         } finally {
             resending = false
             mode = Mode.WAKE
             VoiceBus.update { it.copy(phase = if (running) VoicePhase.WAITING else VoicePhase.OFF, partial = "") }
-            withContext(NonCancellable) { graph.playback.release() }
+            withContext(NonCancellable) { graph.playback.release(hold) }
             releaseWakeLock()
         }
     }
 
-    private suspend fun transcribeLater(audio: ShortArray): String? {
+    private suspend fun transcribe(audio: ShortArray): String {
         val settings = graph.settings.current
+        val session = sttEngine().start(settings.language, settings.extraLanguages) {}
+        var offset = 0
+        while (offset < audio.size) {
+            val size = minOf(AudioSpec.CHUNK_SAMPLES, audio.size - offset)
+            session.accept(audio.copyOfRange(offset, offset + size), size)
+            offset += size
+        }
+        return session.finish().also { Logger.content("Heard later", it) }
+    }
+
+    private suspend fun transcribeClip(audio: ShortArray): String? = try {
+        transcribe(audio)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w("Clip transcription failed", e)
+        null
+    }
+
+    private suspend fun transcribeLater(audio: ShortArray): String? {
         return try {
-            val session = sttEngine().start(settings.language, settings.extraLanguages) {}
-            var offset = 0
-            while (offset < audio.size) {
-                val size = minOf(AudioSpec.CHUNK_SAMPLES, audio.size - offset)
-                session.accept(audio.copyOfRange(offset, offset + size), size)
-                offset += size
-            }
-            session.finish().also { Logger.content("Heard later", it) }
+            transcribe(audio)
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -1474,10 +1865,27 @@ class VoiceService : LifecycleService() {
         }
     }
 
-    private fun networkOnline(): Boolean {
+    private fun fetchSelectedModels() {
+        val settings = graph.settings.current
+        if (settings.sttEngine == SttEngine.PARAKEET && Parakeet.state.value == ModelState.Missing) Parakeet.model.download()
+        if (settings.ttsEngine == TtsEngine.PHONON && Phonon.state.value == ModelState.Missing) Phonon.model.download()
+    }
+
+    private fun fetchWhenUnmetered(model: ModelDownload) {
         val connectivity = getSystemService(ConnectivityManager::class.java)
-        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return
+        if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) model.download()
+    }
+
+    private suspend fun noRequest() {
+        val prefs = getSharedPreferences(HINT_PREFS, MODE_PRIVATE)
+        val told = prefs.getInt(KEY_NO_REQUEST_HINTS, 0)
+        if (told < NO_REQUEST_HINTS) {
+            prefs.edit().putInt(KEY_NO_REQUEST_HINTS, told + 1).apply()
+            speak(spoken(R.string.voice_no_request), force = true)
+        } else {
+            playEarcon(Earcon.CLOSE)
+        }
     }
 
     private fun holdPhrase(): String? {
@@ -1489,11 +1897,13 @@ class VoiceService : LifecycleService() {
 
     private fun spoken(id: Int): String = localizedResources().getString(id)
 
-    private suspend fun playEarcon(earcon: Earcon, route: AudioRoute = graph.audioRoutes.route(), device: android.media.AudioDeviceInfo? = graph.audioRoutes.info(route.output)) {
+    private fun spoken(id: Int, vararg args: Any): String = localizedResources().getString(id, *args)
+
+    private suspend fun playEarcon(earcon: Earcon, route: AudioRoute = graph.audioRoutes.route(), device: android.media.AudioDeviceInfo? = graph.audioRoutes.info(route.output), boost: Float = 1f) {
         if (!graph.settings.current.earcons) return
         cuesPlaying.incrementAndGet()
         try {
-            runCatching { Earcons.play(earcon, route, device, graph.settings.current.let { route.cueGain(it.phoneVolume, it.earconVolume) }) }
+            runCatching { Earcons.play(earcon, route, device, graph.settings.current.let { route.cueGain(it.phoneVolume, it.earconVolume) } * boost) }
                 .onFailure { if (it !is CancellationException) Logger.w("Earcon $earcon failed", it) }
         } finally {
             cueEndAt = SystemClock.elapsedRealtime() + CUE_ECHO_MILLIS
@@ -1513,7 +1923,7 @@ class VoiceService : LifecycleService() {
         val remote = OpenAiSpeechToText(
             apiKey = { graph.settings.current.key(Credential.of(cloud.provider)) },
             baseUrl = sttUrlOverride?.takeIf { BuildConfig.DEBUG } ?: cloud.baseUrl,
-            model = settings.sttModel.ifBlank { cloud.models.first() },
+            model = if (BuildConfig.DEBUG && sttUrlOverride != null) settings.sttModel.ifBlank { cloud.models.first() } else settings.effectiveSttModel,
             cacheDir = cacheDir,
         )
         return when {
@@ -1580,7 +1990,7 @@ class VoiceService : LifecycleService() {
         enrollBuffer = ShortArray(AudioSpec.SAMPLE_RATE * MAX_ENROLL_SECONDS)
         enrollCounter = UtteranceCounter(AudioSpec.SAMPLE_RATE)
         mode = Mode.ENROLL
-        VoiceBus.update { it.copy(phase = VoicePhase.ENROLLING, enrolledPhrases = 0, enrollRejected = false, enrollingSpeech = speech) }
+        VoiceBus.update { it.copy(phase = VoicePhase.ENROLLING, enrolledPhrases = 0, enrollRejected = false, enrollFailed = false, enrollUnheard = false, enrollingSpeech = speech) }
     }
 
     private fun feedEnrollment(pcm: ShortArray, n: Int, chunk: FloatArray) {
@@ -1614,7 +2024,7 @@ class VoiceService : LifecycleService() {
                 throw e
             } catch (e: Exception) {
                 Logger.e("Enrollment save failed", e)
-                VoiceBus.update { it.copy(enrollRejected = true) }
+                VoiceBus.update { it.copy(enrollRejected = true, enrollFailed = true) }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) { runCatching { reloadDetectorNow() }.onFailure { Logger.e("Wake detector load failed", it) } }
                 if (mode == Mode.BUSY) {
@@ -1637,12 +2047,13 @@ class VoiceService : LifecycleService() {
             }
             Logger.i("Speech recording: ${frames.size} frames")
         } else if (save && audio.isNotEmpty()) {
-            val built = withContext(Dispatchers.Default) {
+            val stop = enrollStop
+            val takes = withContext(Dispatchers.Default) {
                 val e = detectorLock.withLock { embedder ?: SpeechEmbedder(assets).also { embedder = it } }
-                AcousticWakeDetector.buildTemplates(e, audio)
+                AcousticWakeDetector.buildTakes(e, audio)
             }
+            val built = (if (stop != null) takes.filter { saysPhrase(it.pcm, stop.second) } else takes).map { it.template }
             if (built.isNotEmpty()) {
-                val stop = enrollStop
                 withContext(Dispatchers.IO) {
                     if (stop != null) {
                         stopPhrases.save(stop.first, stop.second, built, enrollAppend)
@@ -1653,9 +2064,15 @@ class VoiceService : LifecycleService() {
                     }
                 }
             }
-            if (built.isEmpty()) VoiceBus.update { it.copy(enrollRejected = true) }
-            Logger.i("Enrollment built ${built.size} templates")
+            if (built.isEmpty()) VoiceBus.update { it.copy(enrollRejected = true, enrollUnheard = takes.isNotEmpty()) }
+            Logger.i("Enrollment built ${built.size} templates from ${takes.size} takes")
         }
+    }
+
+    private suspend fun saysPhrase(audio: ShortArray, label: String): Boolean {
+        val s = graph.settings.current
+        val text = transcribeClip(audio) ?: return true
+        return StopText.contains(text, listOf(label), listOf(s.agentName, s.wakePhrase))
     }
 
     private fun saveSample(pcm: ShortArray, kind: String) {
@@ -1679,6 +2096,14 @@ class VoiceService : LifecycleService() {
         wakeLock?.takeIf { it.isHeld }?.release()
     }
 
+    private fun micSilenced(silenced: Boolean) {
+        if (micTaken == silenced) return
+        micTaken = silenced
+        VoiceBus.update { it.copy(micTaken = silenced) }
+        Logger.i(if (silenced) "Microphone taken by another app" else "Microphone back")
+        updateNotification()
+    }
+
     private fun updateNotification() {
         if (!running) return
         runCatching { getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, notification()) }
@@ -1690,13 +2115,18 @@ class VoiceService : LifecycleService() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val text = when (status.phase) {
+        val text = when {
+            micTaken -> getString(R.string.notification_mic_taken)
+            status.micError != null -> status.micError
+            else -> when (status.phase) {
             VoicePhase.LISTENING -> getString(R.string.notification_listening)
-            VoicePhase.TRANSCRIBING, VoicePhase.THINKING -> getString(R.string.notification_thinking)
+            VoicePhase.TRANSCRIBING -> getString(R.string.notification_transcribing)
+            VoicePhase.THINKING -> getString(R.string.notification_thinking)
             VoicePhase.SPEAKING -> getString(R.string.notification_speaking)
             VoicePhase.ENROLLING -> getString(R.string.notification_enrolling)
-            VoicePhase.PAUSED -> getString(R.string.notification_paused)
-            else -> if (status.wakeArmed) getString(R.string.notification_waiting_wake) else getString(R.string.notification_waiting)
+            VoicePhase.PAUSED -> if (status.quiet) getString(R.string.notification_quiet, QuietHours.label(graph.settings.current.quietEnd)) else getString(R.string.notification_paused)
+            else -> if (status.wakeListening) getString(R.string.notification_waiting_wake) else getString(R.string.notification_waiting)
+            }
         }
         val builder = NotificationCompat.Builder(this, MarionetteApp.CHANNEL_LISTENER)
             .setSmallIcon(if (status.phase == VoicePhase.PAUSED) R.drawable.ic_notification_paused else R.drawable.ic_notification)
@@ -1726,16 +2156,21 @@ class VoiceService : LifecycleService() {
         var shown: String? = null
         try {
             while (true) {
-                val turn = graph.conversation.turns.value.lastOrNull()
+                val turn = graph.agent.working()
                 val step = turn?.steps?.lastOrNull()?.let { if (it is ToolStep) it.summary.ifBlank { it.tool } else (it as? Note)?.text }
                 val text = step ?: turn?.input
                 val appVisible = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                val title = when (graph.agent.wait.value?.cause) {
+                    WaitCause.CONNECTING, WaitCause.UPLOADING -> R.string.progress_title_sending
+                    WaitCause.RETRY_NETWORK, WaitCause.RETRY_SERVER, WaitCause.RECONNECTING -> R.string.progress_title_retrying
+                    else -> R.string.progress_title
+                }
                 if (AssistantSession.isShown || appVisible || text.isNullOrBlank()) {
                     if (shown != null) clearProgress()
                     shown = null
-                } else if (text != shown) {
-                    shown = text
-                    postProgress(text)
+                } else if ("$title$text" != shown) {
+                    shown = "$title$text"
+                    postProgress(title, text)
                 }
                 delay(PROGRESS_POLL_MILLIS)
             }
@@ -1744,12 +2179,12 @@ class VoiceService : LifecycleService() {
         }
     }
 
-    private fun postProgress(text: String) {
+    private fun postProgress(title: Int, text: String) {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(this, 1, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, MarionetteApp.CHANNEL_TIPS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(getString(R.string.progress_title, graph.settings.current.agentName))
+            .setContentTitle(getString(title, graph.settings.current.agentName))
             .setContentText(text)
             .setProgress(0, 0, true)
             .setOngoing(true)
@@ -1790,6 +2225,7 @@ class VoiceService : LifecycleService() {
 
         private const val PAUSE_POLL_MILLIS = 60_000L
         private const val QUIET_CHECK_MILLIS = 30_000L
+        private const val QUIET_EDGE_REQUEST = 41
         const val ACTION_START = "dev.marionette.voice.START"
         const val ACTION_STOP = "dev.marionette.voice.STOP"
         const val ACTION_TALK = "dev.marionette.voice.TALK"
@@ -1801,6 +2237,7 @@ class VoiceService : LifecycleService() {
         const val EXTRA_FALSE = "false_wake"
         const val EXTRA_FOLLOW_UP = "follow_up"
         const val ACTION_CANCEL = "dev.marionette.voice.CANCEL"
+        const val ACTION_QUIET_EDGE = "dev.marionette.voice.QUIET_EDGE"
         const val ACTION_SEND_NOW = "dev.marionette.voice.SEND_NOW"
         const val ACTION_SILENCE = "dev.marionette.voice.SILENCE"
         const val ACTION_HOLD_FOR_ATTACH = "dev.marionette.voice.HOLD_FOR_ATTACH"
@@ -1826,6 +2263,14 @@ class VoiceService : LifecycleService() {
         private const val EARCON_MUTE_MILLIS = 700L
         private const val NO_SPEECH_MILLIS = 6_000L
         private const val PULSE_MILLIS = 1_600L
+        private const val RESEND_QUOTE_CHARS = 80
+        private const val HINT_PREFS = "voice_hints"
+        private const val KEY_NO_REQUEST_HINTS = "no_request"
+        private const val NO_REQUEST_HINTS = 3
+        private const val EXTERNAL_PULSE_BOOST = 2.5f
+        private const val LATE_HOLD_CHECK_MILLIS = 1_000L
+        private const val HOLD_WORD_END_MILLIS = 200L
+        private const val LATE_HOLD_MILLIS = 15_000L
         private const val SLOW_NETWORK_MILLIS = 5_000L
         private const val RESUME_GRACE_MILLIS = 700L
         private const val CUE_ECHO_MILLIS = 150L
@@ -1836,6 +2281,9 @@ class VoiceService : LifecycleService() {
         private const val PROGRESS_NOTIFICATION_ID = 18
         private const val PROGRESS_POLL_MILLIS = 500L
         private const val VOICED_SAMPLES = AudioSpec.SAMPLE_RATE * 3 / 2
+        private const val STOP_VOICED_SAMPLES = AudioSpec.SAMPLE_RATE * 2
+        private const val PHRASE_CLIP_SAMPLES = AudioSpec.SAMPLE_RATE * 9 / 2
+        private const val PHRASE_AFTER_MILLIS = 1_500L
         private const val MIN_VOICED_WINDOWS = 4
         private const val MIC_RETRY_MIN_MILLIS = 500L
         private const val MIC_RETRY_MAX_MILLIS = 30_000L
@@ -1852,6 +2300,7 @@ class VoiceService : LifecycleService() {
         private const val HELD_TEXT_MILLIS = 5 * 60_000L
         private const val SILENCED_LISTEN_SECONDS = 8
         private const val SPEECH_PROBABILITY = 0.55f
+        private const val FADING_MILLIS = 1_600f
         private const val SILENCE_PROBABILITY = 0.35f
         private const val SPECULATE_MILLIS = 320L
         private const val QUICK_ANSWER_SILENCE_MILLIS = 250L
@@ -1860,7 +2309,7 @@ class VoiceService : LifecycleService() {
         private const val AGENT_VOICE_OVER_MIC = 0.015f
         private const val STOP_TRANSCRIPT_WAIT_MILLIS = 1_200L
         private const val PAUSE_GRACE_MILLIS = 1_000L
-        private val OVERLAY_SOURCES = setOf(TriggerSource.WAKE_WORD, TriggerSource.HEADSET, TriggerSource.NOTIFICATION, TriggerSource.AGENT)
+        private val OVERLAY_SOURCES = setOf(TriggerSource.CHAT, TriggerSource.WAKE_WORD, TriggerSource.HEADSET, TriggerSource.NOTIFICATION, TriggerSource.AGENT)
         private val SCREEN_ON_SOURCES = setOf(TriggerSource.WAKE_WORD, TriggerSource.AGENT)
         private const val UPDATE_RETRY_MILLIS = 2_000L
         private const val SHORT_REPLY_CHARS = 20

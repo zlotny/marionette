@@ -12,4 +12,5 @@ object QuietHours {
     fun label(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
 
     const val DAY_MINUTES = 24 * 60
+    const val SKIP_MINUTES = 30
 }

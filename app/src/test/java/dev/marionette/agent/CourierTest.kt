@@ -164,4 +164,29 @@ class CourierTest {
         }
         assertEquals("ok", result)
     }
+
+    @Test
+    fun offlineFailsAtOnceWithoutAttempts() {
+        val offline = Courier(retries = 2, online = { false })
+        var calls = 0
+        val error = runCatching { runBlocking { offline.send { calls++; "ok" } } }.exceptionOrNull()
+        assertTrue(error is NotDelivered && error.offline)
+        assertEquals(0, calls)
+        assertEquals(null, offline.wait.value)
+    }
+
+    @Test
+    fun retryWaitNamesTheCause() {
+        val causes = mutableListOf<WaitCause>()
+        server.enqueue(MockResponse().setResponseCode(503).setBody("{}"))
+        server.enqueue(stream("ok"))
+        runBlocking {
+            courier.send { upload ->
+                courier.wait.value?.let { causes += it.cause }
+                backend.complete("system", listOf(ChatMessage.User("hola")), emptyList(), onAccepted = upload::accepted, onUpload = upload::progress)
+            }
+        }
+        assertEquals(listOf(WaitCause.CONNECTING, WaitCause.RETRY_SERVER), causes)
+        assertEquals(null, courier.wait.value)
+    }
 }

@@ -34,10 +34,10 @@ object Attachments {
 
     fun remove(id: Long) = _pending.update { list -> list.filterNot { it.id == id } }
 
-    fun take(): List<PendingAttachment> {
+    fun take(visible: Boolean): List<PendingAttachment> {
         val items = _pending.value
         _pending.value = emptyList()
-        return items.takeIf { SystemClock.elapsedRealtime() - touchedAt < TTL_MILLIS }.orEmpty()
+        return items.takeIf { visible || SystemClock.elapsedRealtime() - touchedAt < TTL_MILLIS }.orEmpty()
     }
 
     fun prompt(input: String, items: List<PendingAttachment>): String {

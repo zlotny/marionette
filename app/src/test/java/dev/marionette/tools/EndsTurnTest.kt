@@ -21,6 +21,15 @@ class EndsTurnTest {
     }
 
     @Test
+    fun endConversationClosesInSilence() {
+        val tool = EndConversationTool()
+        assertTrue(tool.endsTurn(jsonOf(), ToolResults.ok()))
+        assertTrue(tool.endsConversation(jsonOf(), ToolResults.ok()))
+        assertFalse(NewConversationTool().endsConversation(jsonOf(), ToolResults.ok()))
+        assertFalse(tool.endsConversation(jsonOf(), ToolResults.error("tool_disabled")))
+    }
+
+    @Test
     fun readsWaitForTheModel() {
         assertFalse(MediaControlTool().endsTurn(jsonOf("action" to "status"), ToolResults.ok("state" to "playing")))
         assertFalse(TimersTool().endsTurn(jsonOf("action" to "list"), ToolResults.ok("count" to 1)))

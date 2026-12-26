@@ -184,7 +184,6 @@ class MediaControlTool : Tool {
 }
 
 class PlayMediaTool : Tool {
-    private val searchFails = ConcurrentHashMap<String, Long>()
     private val uriFails = ConcurrentHashMap.newKeySet<String>()
 
     override val name = "play_media"
@@ -225,7 +224,6 @@ class PlayMediaTool : Tool {
         val shuffle = args.boolean("shuffle") == true
         if (url != null) return playUrl(ctx, pkg, url, shuffle)
         if (!MediaSessions.available()) return launchOnly(intent, query, ctx)
-        if ((searchFails[pkg] ?: Long.MIN_VALUE) > SystemClock.elapsedRealtime() - SEARCH_FAIL_MILLIS) return notPlaying(ctx, "This app does not play search requests.")
 
         var controller = session(ctx, pkg)
         val before = controller?.let { Snapshot(it) }
@@ -239,7 +237,6 @@ class PlayMediaTool : Tool {
         if (controller == null) return notPlaying(ctx, "The app opened but has no media session.")
         controller.transportControls.playFromSearch(query, extras)
         if (awaitStart(controller, before)) return playing(ctx, controller, shuffle)
-        searchFails[pkg] = SystemClock.elapsedRealtime()
         return notPlaying(ctx, "The app did not start playback for this search.")
     }
 
@@ -359,6 +356,5 @@ class PlayMediaTool : Tool {
         private const val URI_WAIT_MILLIS = 4_000L
         private val LOADING_STATES = setOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING, PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM)
         private const val POLL_MILLIS = 250L
-        private const val SEARCH_FAIL_MILLIS = 30 * 60_000L
     }
 }

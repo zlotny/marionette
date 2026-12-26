@@ -98,7 +98,7 @@ def main():
         adb("shell", "am", "force-stop", PKG)
         adb("shell", "am", "start", "-n", f"{PKG}/dev.marionette.ui.MainActivity")
         time.sleep(3)
-    if not tap_label("Settings", 1, 1):
+    if not (tap_label("Open chats", 1, 1) and tap_label("Settings", 0, 1)):
         raise SystemExit("settings not found")
     if wanted("settings"):
         shoot("settings")

@@ -276,7 +276,7 @@ def m_dupfinish(h, req, after):
 def m_ask(h, req, after):
     if after:
         return plain(h, "Perfecto, anotado.")
-    tool_stream(h, [("ask_user", {"question": "¿Cuál prefieres de estas opciones tan largas? " * 3, "options": ["Opción " + "muy larga " * 8, "B", "C", "D", "E", "F", "G", "H"], "other": True})])
+    tool_stream(h, [("ask_choice", {"question": "¿Cuál prefieres de estas opciones tan largas? " * 3, "options": ["Opción " + "muy larga " * 8, "B", "C", "D", "E", "F", "G", "H"], "other": True})])
 
 
 @mode("suggest")

@@ -6,6 +6,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import dev.marionette.screen.MarionetteAccessibilityService
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -37,6 +39,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.marionette.MarionetteApp
 import dev.marionette.ui.activity.ActivityScreen
 import dev.marionette.ui.activity.ScheduledScreen
+import dev.marionette.ui.home.ConfirmationDialog
 import dev.marionette.ui.home.HomeScreen
 import dev.marionette.ui.onboarding.OnboardingScreen
 import dev.marionette.ui.settings.SettingsNavigation
@@ -62,7 +65,7 @@ class MainActivity : ComponentActivity() {
     private val graph get() = MarionetteApp.graph
 
     private val talkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) VoiceService.send(this, VoiceService.ACTION_TALK, TriggerSource.BUTTON)
+        if (granted) VoiceService.send(this, VoiceService.ACTION_TALK, TriggerSource.CHAT)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,10 +76,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MarionetteTheme {
-                AppNavHost(rememberNavController(), startOnboarding)
+                AppKeyboard.Track { AppNavHost(rememberNavController(), startOnboarding) }
             }
         }
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        MarionetteAccessibilityService.keyFilter?.invoke(event) == true || super.dispatchKeyEvent(event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -85,7 +91,10 @@ class MainActivity : ComponentActivity() {
 
     private fun readOpen(intent: Intent?) {
         intent ?: return
-        intent.getStringExtra(AppRequests.EXTRA_CHAT)?.let { graph.conversation.open(it) }
+        intent.getStringExtra(AppRequests.EXTRA_CHAT)?.let {
+            graph.conversation.open(it)
+            graph.notices.opened(it)
+        }
         intent.getStringExtra(AppRequests.EXTRA_OPEN)?.let { name -> OpenTarget.entries.firstOrNull { it.name == name } }?.let(AppRequests::request)
         intent.removeExtra(AppRequests.EXTRA_CHAT)
         intent.removeExtra(AppRequests.EXTRA_OPEN)
@@ -93,16 +102,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        visible = true
+        started++
     }
 
     override fun onStop() {
-        visible = false
+        started--
         super.onStop()
+    }
+
+    override fun onPause() {
+        AppKeyboard.resumed(false)
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        AppKeyboard.resumed(true)
         graph.scope.launch { graph.updates.checkIfDue() }
         startVoiceIfReady()
     }
@@ -117,7 +132,7 @@ class MainActivity : ComponentActivity() {
 
     private fun talk() {
         if (hasMic()) {
-            VoiceService.send(this, VoiceService.ACTION_TALK, TriggerSource.BUTTON)
+            VoiceService.send(this, VoiceService.ACTION_TALK, TriggerSource.CHAT)
         } else {
             talkPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -188,16 +203,21 @@ class MainActivity : ComponentActivity() {
                     onOpenPermissions = { nav.navigate(SettingsNavigation.Permissions) },
                     onOpenBackend = { nav.navigate(SettingsNavigation.Backend) },
                     onOpenWake = { nav.navigate(SettingsNavigation.Wake) },
+                    onOpenRecognition = { nav.navigate(SettingsNavigation.Recognition) },
+                    onOpenSpeech = { nav.navigate(SettingsNavigation.Speech) },
                 )
             }
             composable<ActivityRoute> { ActivityScreen(onBack = nav::navigateUp, onOpenScheduled = { nav.navigate(ScheduledRoute) }) }
             composable<ScheduledRoute> { ScheduledScreen(onBack = nav::navigateUp) }
             settingsGraph(nav)
         }
+        val confirmation by graph.confirmations.pending.collectAsStateWithLifecycle()
+        ConfirmationDialog(confirmation, graph.confirmations::answer)
     }
 
     companion object {
-        @Volatile var visible = false
-            private set
+        @Volatile private var started = 0
+        val visible: Boolean get() = started > 0
+        @Volatile var chatOnScreen = false
     }
 }

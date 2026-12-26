@@ -9,4 +9,6 @@
     <color name="icon_start">#FFE9A23B</color>
     <color name="icon_mid">#FFE07A35</color>
     <color name="icon_end">#FFC9476A</color>
+    <color name="icon_background_center">#FF1E2235</color>
+    <color name="icon_background_edge">#FF12131A</color>
 </resources>

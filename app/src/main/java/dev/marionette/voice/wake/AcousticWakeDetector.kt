@@ -7,7 +7,7 @@ import java.io.File
 import kotlin.math.log10
 import kotlin.math.sqrt
 
-data class Detection(val score: Float, val wake: Boolean, val stop: Boolean, val wakeVotes: Int = 0, val blocked: Boolean = false)
+data class Detection(val score: Float, val wake: Boolean, val stop: Boolean, val wakeVotes: Int = 0, val blocked: Boolean = false, val near: Boolean = false)
 
 class AcousticWakeDetector(
     private val embedder: SpeechEmbedder,
@@ -18,8 +18,9 @@ class AcousticWakeDetector(
     stopSpeech: List<List<FloatArray>> = emptyList(),
 ) {
 
-    private class Track(val template: List<FloatArray>, val limit: Float = Float.POSITIVE_INFINITY) {
+    class Track(val template: List<FloatArray>, val limit: Float = Float.POSITIVE_INFINITY) {
         var lastHit = Int.MIN_VALUE / 2
+        var lastNear = Int.MIN_VALUE / 2
         var previous = FloatArray(template.size) { Float.POSITIVE_INFINITY }
         var beforePrevious = FloatArray(template.size) { Float.POSITIVE_INFINITY }
         private var spare = FloatArray(template.size)
@@ -46,12 +47,23 @@ class AcousticWakeDetector(
     private val wakeTracks = wakeTemplates.filter { it.size >= MIN_TEMPLATE_FRAMES }.map { Track(it, limit(it, noise, speech)) }
     private val stopTracks = stopTemplates.filter { it.size >= MIN_TEMPLATE_FRAMES }.map { Track(it, limit(it, noise, speech + stopSpeech)) }
     private var hop = 0
+
+    @Volatile var hops = 0L
+        private set
+    @Volatile var modelHops = 0L
+        private set
+    @Volatile var modelNanos = 0L
+        private set
     private val levels = ArrayDeque<Float>()
     private val loud = ArrayDeque<Boolean>()
     private val pending = FloatArray(HOP_SAMPLES * 4)
     private var pendingCount = 0
     private val melInput = FloatArray(MEL_CONTEXT_SAMPLES + HOP_SAMPLES)
-    private val melFrames = ArrayDeque<FloatArray>()
+    private val melFrames = List(SpeechEmbedder.STRIDE) { FloatArray(SpeechEmbedder.MEL_BINS) }
+    private val audio = FloatArray(MEL_CONTEXT_SAMPLES + SpeechEmbedder.WARM_HOPS * HOP_SAMPLES)
+    private val stream = embedder.Stream()
+    private var heardHops = 0
+    private var unreadHops = 0
     private var framesSinceWake = Int.MAX_VALUE / 2
     private var framesSinceStop = Int.MAX_VALUE / 2
     private var quietHops = Int.MAX_VALUE / 2
@@ -62,11 +74,13 @@ class AcousticWakeDetector(
     fun reset() {
         wakeTracks.forEach { it.reset() }
         stopTracks.forEach { it.reset() }
-        melFrames.clear()
+        stream.reset()
+        audio.fill(0f)
+        heardHops = 0
+        unreadHops = 0
         levels.clear()
         loud.clear()
         pendingCount = 0
-        melInput.fill(0f)
         quietHops = Int.MAX_VALUE / 2
     }
 
@@ -89,6 +103,7 @@ class AcousticWakeDetector(
         var stop = false
         var votes = 0
         var blocked = false
+        var near = false
         var offset = 0
         while (offset < samples.size) {
             val take = minOf(samples.size - offset, pending.size - pendingCount)
@@ -102,23 +117,21 @@ class AcousticWakeDetector(
                     stop = stop || hop.stop
                     votes = maxOf(votes, hop.wakeVotes)
                     blocked = blocked || hop.blocked
+                    near = near || hop.near
                 }
                 pending.copyInto(pending, 0, HOP_SAMPLES, pendingCount)
                 pendingCount -= HOP_SAMPLES
             }
         }
-        return best?.let { Detection(it, wake && !stop, stop, votes, blocked && !wake && !stop) }
+        return best?.let { Detection(it, wake && !stop, stop, votes, blocked && !wake && !stop, near && !stop) }
     }
 
     private fun processHop(threshold: Float, listenForStop: Boolean, listenForWake: Boolean): Detection? {
-        pending.copyInto(melInput, MEL_CONTEXT_SAMPLES, 0, HOP_SAMPLES)
-        embedder.melTail(
-            melInput,
-            keep = HOP_SAMPLES / 160,
-            frame = { if (melFrames.size >= SpeechEmbedder.WINDOW) melFrames.removeFirst() else FloatArray(SpeechEmbedder.MEL_BINS) },
-            sink = melFrames::addLast,
-        )
-        melInput.copyInto(melInput, 0, HOP_SAMPLES, HOP_SAMPLES + MEL_CONTEXT_SAMPLES)
+        audio.copyInto(audio, 0, HOP_SAMPLES, audio.size)
+        pending.copyInto(audio, audio.size - HOP_SAMPLES, 0, HOP_SAMPLES)
+        heardHops = minOf(heardHops + 1, SpeechEmbedder.WARM_HOPS)
+        unreadHops = minOf(unreadHops + 1, SpeechEmbedder.WARM_HOPS + 1)
+        hops++
         val quiet = gate.isQuiet(pending, HOP_SAMPLES)
         quietHops = if (quiet) quietHops + 1 else 0
         loud.addLast(!quiet)
@@ -128,7 +141,7 @@ class AcousticWakeDetector(
         framesSinceWake++
         framesSinceStop++
         hop++
-        if (melFrames.size < SpeechEmbedder.WINDOW) return null
+        if (heardHops < SpeechEmbedder.WARM_HOPS) return null
         if (!listenForStop) stopTracks.forEach { it.reset() }
         if (quietHops > WINDOW_HOPS) {
             wakeTracks.forEach { it.reset() }
@@ -139,7 +152,7 @@ class AcousticWakeDetector(
         val waking = listenForWake && wakeTracks.isNotEmpty()
         if (!listenForWake) wakeTracks.forEach { it.reset() }
         if (!waking && !stopping) return null
-        val frame = embedder.embedWindow(melFrames)
+        val frame = readAudio()
         val wakeScores = if (waking) wakeTracks.map { it.push(frame) } else emptyList()
         val stopScores = if (stopping) stopTracks.map { it.push(frame) } else emptyList()
         val wakeScore = wakeScores.minOrNull() ?: Float.POSITIVE_INFINITY
@@ -148,14 +161,32 @@ class AcousticWakeDetector(
         val stopVotes = votes(stopTracks, stopScores, stopThreshold(threshold))
         val wakeVotes = if (waking) votes(wakeTracks, wakeScores, threshold) else 0
         val stopHit = stopVotes > 0
-        val wakeHit = wakeVotes >= minOf(VOTES, wakeTracks.size) && levels.max() >= minPhraseDbfs && loud.count { it } >= MIN_LOUD_HOPS
+        val audible = levels.max() >= minPhraseDbfs && loud.count { it } >= MIN_LOUD_HOPS
+        val wakeHit = wakeVotes >= minOf(VOTES, wakeTracks.size) && audible
+        val near = waking && audible && nearVotes(wakeScores, maxOf(threshold, NEAR_THRESHOLD)) >= VOTES
         val stop = stopVotes > 0 && stopHit && framesSinceStop * SpeechEmbedder.STEP_SECONDS > REFRACTORY_SECONDS
         val wake = !stop && wakeVotes > 0 && wakeHit && framesSinceWake * SpeechEmbedder.STEP_SECONDS > REFRACTORY_SECONDS
         if (stop) framesSinceStop = 0
         if (wake) framesSinceWake = 0
         val blocked = !wake && framesSinceWake * SpeechEmbedder.STEP_SECONDS > REFRACTORY_SECONDS &&
             wakeScores.any { it < threshold }
-        return Detection(minOf(wakeScore, stopScore), wake, stop, wakeVotes, blocked)
+        return Detection(minOf(wakeScore, stopScore), wake, stop, wakeVotes, blocked, near)
+    }
+
+    private fun readAudio(): FloatArray {
+        val started = System.nanoTime()
+        if (unreadHops > SpeechEmbedder.WARM_HOPS) stream.reset()
+        var frame = FloatArray(0)
+        for (back in minOf(unreadHops, SpeechEmbedder.WARM_HOPS) downTo 1) {
+            val start = audio.size - back * HOP_SAMPLES - MEL_CONTEXT_SAMPLES
+            audio.copyInto(melInput, 0, start, start + melInput.size)
+            embedder.melTail(melInput, melFrames)
+            frame = stream.push(melFrames)
+            modelHops++
+        }
+        unreadHops = 0
+        modelNanos += System.nanoTime() - started
+        return frame
     }
 
     private fun votes(tracks: List<Track>, scores: List<Float>, threshold: Float): Int {
@@ -163,7 +194,13 @@ class AcousticWakeDetector(
         return tracks.count { hop - it.lastHit < VOTE_HOPS }
     }
 
+    private fun nearVotes(scores: List<Float>, threshold: Float): Int {
+        scores.forEachIndexed { i, score -> if (score < threshold) wakeTracks[i].lastNear = hop }
+        return wakeTracks.count { hop - it.lastNear < VOTE_HOPS }
+    }
+
     companion object {
+        private const val NEAR_THRESHOLD = 0.17f
         private const val HOP_SAMPLES = 1280
         private const val MEL_CONTEXT_SAMPLES = 480
         private const val MIN_TEMPLATE_FRAMES = 3
@@ -200,15 +237,17 @@ class AcousticWakeDetector(
             return s
         }
 
-        fun buildTemplates(embedder: SpeechEmbedder, pcm: ShortArray): List<List<FloatArray>> {
+        class Take(val pcm: ShortArray, val template: List<FloatArray>)
+
+        fun buildTakes(embedder: SpeechEmbedder, pcm: ShortArray): List<Take> {
             val samples = FloatArray(pcm.size) { pcm[it].toFloat() }
             val rate = AudioSpec.SAMPLE_RATE
             val noise = NoiseProbe.embeddings(embedder)
             return EnergySegmenter.segments(samples, rate).map { (start, end) ->
                 val a = maxOf(0, ((start - 0.5f) * rate).toInt())
                 val b = minOf(samples.size, ((end + 0.2f) * rate).toInt())
-                embedder.embeddings(samples.copyOfRange(a, b))
-            }.filter { it.size >= MIN_TEMPLATE_FRAMES && noiseLimit(it, noise) >= WakeSensitivity.MIN_THRESHOLD }
+                Take(pcm.copyOfRange(a, b), embedder.embeddings(samples.copyOfRange(a, b)))
+            }.filter { it.template.size >= MIN_TEMPLATE_FRAMES && noiseLimit(it.template, noise) >= WakeSensitivity.MIN_THRESHOLD }
         }
 
         fun save(file: File, templates: List<List<FloatArray>>) {

@@ -15,7 +15,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,6 +34,8 @@ object Parakeet {
     private const val ENCODER = "encoder-model.int8.onnx"
     private const val DECODER = "decoder_joint-model.int8.onnx"
     private const val VOCAB = "vocab.txt"
+    private const val LEGACY_ENCODER_BYTES = 652_183_999L
+    private const val LEGACY_DECODER_BYTES = 18_202_004L
 
     val model = ModelDownload(
         "Parakeet",
@@ -50,13 +55,29 @@ object Parakeet {
     var logDir: File? = null
         private set
 
+    @Volatile private var legacy: File? = null
+
     fun init(context: Context) {
         if (model.dir == null) model.init(File(context.filesDir, "parakeet-ultra"))
-        File(context.filesDir, "parakeet-v3").takeIf { it.exists() }?.let { scope.launch { it.deleteRecursively() } }
+        val old = File(context.filesDir, "parakeet-v3")
+        legacy = old.takeIf { !model.installed() && File(it, ENCODER).length() == LEGACY_ENCODER_BYTES && File(it, DECODER).length() == LEGACY_DECODER_BYTES }
+        scope.launch {
+            model.state.first { it == ModelState.Ready }
+            if (legacy != null) {
+                loadLock.withLock {
+                    recognizer?.closeWhenIdle()
+                    recognizer = null
+                    legacy = null
+                }
+            }
+            if (old.exists()) old.deleteRecursively()
+        }
         if (Lab.ON) logDir = context.getExternalFilesDir("parakeet-log")
     }
 
-    fun installed(): Boolean = model.installed()
+    fun installed(): Boolean = model.installed() || legacy != null
+
+    val usable: Flow<Boolean> get() = model.state.map { it == ModelState.Ready || legacy != null }
 
     fun delete() {
         model.cancel()
@@ -65,6 +86,8 @@ object Parakeet {
                 recognizer?.closeWhenIdle()
                 recognizer = null
                 model.delete()
+                legacy?.deleteRecursively()
+                legacy = null
             }
         }
     }
@@ -73,7 +96,7 @@ object Parakeet {
         recognizer ?: withContext(Dispatchers.IO) {
             if (!installed()) throw SttException("Parakeet model not downloaded")
             val started = SystemClock.elapsedRealtime()
-            Recognizer(model.dir!!).also {
+            Recognizer(if (model.installed()) model.dir!! else legacy!!).also {
                 recognizer = it
                 Logger.i("Parakeet loaded in ${SystemClock.elapsedRealtime() - started} ms")
             }

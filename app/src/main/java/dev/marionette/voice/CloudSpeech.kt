@@ -1,5 +1,6 @@
 package dev.marionette.voice
 
+import dev.marionette.core.EngineFailures
 import dev.marionette.core.AppJson
 import dev.marionette.core.Http
 import dev.marionette.core.arr
@@ -91,6 +92,7 @@ object CloudSpeech {
             .build()
         try {
             client.newCall(request).await().use { response ->
+                EngineFailures.tts(response.code.takeIf { !response.isSuccessful })
                 if (!response.isSuccessful) throw response.toLlmException()
                 target.rate.complete(sampleRate(response.header("Content-Type")))
                 val source = response.body.source()

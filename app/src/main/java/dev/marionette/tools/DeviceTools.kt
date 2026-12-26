@@ -12,6 +12,7 @@ import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.provider.Settings
 import dev.marionette.MarionetteApp
+import dev.marionette.core.SelfEvents
 import dev.marionette.core.int
 import dev.marionette.core.string
 import dev.marionette.settings.AppSettings
@@ -124,6 +125,7 @@ class DeviceSettingTool : Tool {
         val stream = STREAMS[streamName] ?: return ToolResults.error("bad_arguments", "Unknown stream.")
         val a = audio(c)
         val previous = volumePercent(a, stream)
+        SelfEvents.volume(stream)
         try {
             val relative = value?.takeIf { RELATIVE.matches(it) }?.trimEnd('%')?.toInt()
             if (relative != null) {

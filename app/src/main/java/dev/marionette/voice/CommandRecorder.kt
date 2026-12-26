@@ -78,7 +78,7 @@ class CommandRecorder {
 
         fun note(name: String, value: Any? = null) = current?.event(name, value)
 
-        private const val MAX_TAKES = 300
+        private const val MAX_TAKES = 1_000
         private const val MAX_SAMPLES = AudioSpec.SAMPLE_RATE * 60L
     }
 }

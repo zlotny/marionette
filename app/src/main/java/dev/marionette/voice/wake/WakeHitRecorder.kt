@@ -46,13 +46,13 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
     }
 
     @Synchronized
-    fun record(hit: Detection, now: Long, idle: Boolean = true, echo: Boolean = false) {
+    fun record(hit: Detection, now: Long, idle: Boolean = true, echo: Boolean = false, check: Float? = null) {
         when {
             hit.stop -> save(if (echo) "stopecho" else "stop", hit, now)
             hit.wake -> {
                 pending = null
                 lastEvent = now
-                save("wake", hit, now)
+                save("wake", hit, now, check)
             }
             hit.blocked && idle && pending == null && now - lastEvent > BLOCKED_GAP_MILLIS -> {
                 lastEvent = now
@@ -63,11 +63,14 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
     }
 
     @Synchronized
-    private fun save(kind: String, hit: Detection, at: Long) {
+    fun veto(hit: Detection, now: Long, check: Float) = save("blocked", hit, now, check)
+
+    @Synchronized
+    private fun save(kind: String, hit: Detection, at: Long, check: Float? = null) {
         val dirs = listOfNotNull(dir, if (Labs.logs && !BuildConfig.DEBUG) File(Labs.root, "wake-hits") else null)
         if (dirs.isEmpty()) return
         val pcm = ShortArray(filled) { ring[(end - filled + it + ring.size) % ring.size] }
-        val name = "${STAMP.format(Instant.ofEpochMilli(at))}_${kind}_s${"%.3f".format(Locale.ROOT, hit.score)}_v${hit.wakeVotes}.wav"
+        val name = "${STAMP.format(Instant.ofEpochMilli(at))}_${kind}_s${"%.3f".format(Locale.ROOT, hit.score)}_v${hit.wakeVotes}${check?.let { "_e%.3f".format(Locale.ROOT, it) }.orEmpty()}.wav"
         if (Labs.logs) Logger.i("Wake recording $name")
         writer.execute {
             runCatching {
@@ -77,7 +80,7 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
                 dirs.forEach { dir ->
                     dir.mkdirs()
                     File(dir, name).writeBytes(wav)
-                    prune(dir, kind)
+                    prune(dir, kind, LABS_CAP.takeIf { dir != this.dir })
                 }
             }.onFailure { Logger.w("Wake recording not saved", it) }
         }
@@ -97,11 +100,12 @@ class WakeHitRecorder(private val dir: File?) : AutoCloseable {
         private val CAPS = mapOf("wake" to 60, "stop" to 30, "stopecho" to 20, "blocked" to 40)
 
         private const val FALSE_CAP = 20
+        private const val LABS_CAP = 1_000
 
-        private fun prune(dir: File, kind: String) {
+        private fun prune(dir: File, kind: String, cap: Int?) {
             val files = dir.listFiles { f -> "_${kind}_" in f.name }.orEmpty().sortedByDescending { it.name }
             val (marked, plain) = files.partition { it.name.endsWith("$FALSE_SUFFIX.wav") }
-            plain.drop(CAPS[kind] ?: FALSE_CAP).forEach { it.delete() }
+            plain.drop(cap ?: CAPS[kind] ?: FALSE_CAP).forEach { it.delete() }
             marked.drop(FALSE_CAP).forEach { it.delete() }
         }
 

@@ -1,8 +1,10 @@
 package dev.marionette
 
 import dev.marionette.labs.Labs
+import dev.marionette.core.Http
 import dev.marionette.core.UpdateCheck
 import android.content.Context
+import dev.marionette.agent.TurnQueue
 import dev.marionette.agent.ActionLog
 import dev.marionette.agent.Agent
 import dev.marionette.agent.AgentInbox
@@ -20,12 +22,14 @@ import dev.marionette.health.HealthMonitor
 import dev.marionette.launch.Launcher
 import dev.marionette.voice.stt.GeminiOnDevice
 import kotlinx.coroutines.launch
+import dev.marionette.llm.AgentCatalog
 import dev.marionette.llm.ModelPrices
 import dev.marionette.media.PlaybackHold
 import dev.marionette.settings.SettingsStore
 import dev.marionette.tools.ToolRegistry
 import dev.marionette.tools.Tools
 import java.io.File
+import java.util.UUID
 import dev.marionette.core.Logger
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -56,7 +60,9 @@ class AppGraph(context: Context) {
     val registry = ToolRegistry(Tools.all())
     val prompt = SystemPrompt(app)
     val modelStats = ModelStats(File(app.filesDir, "model-stats.json"))
+    val catalog = AgentCatalog(File(app.filesDir, "agent-models.json"), scope)
     val modelPrices = ModelPrices(File(app.cacheDir, "openrouter-models.json"))
+    val notices = ChatNotices(app, settings)
     val agent = Agent(
         context = app,
         scope = scope,
@@ -72,8 +78,14 @@ class AppGraph(context: Context) {
         conversation = conversation,
         unlockTip = UnlockTip(app, settings, scope),
         modelStats = modelStats,
-        notices = ChatNotices(app, settings),
+        catalog = catalog,
+        notices = notices,
     )
-    val inbox = AgentInbox(app, scope, settings, conversation, ChatNotices(app, settings), File(app.filesDir, "agent-inbox.json")).also { it.start() }
+    val inbox = AgentInbox(app, scope, settings, conversation, notices, File(app.filesDir, "agent-inbox.json")).also { inbox ->
+        agent.shared.lateReply = { chatId, session, text -> inbox.deliver(chatId, session, text, runId = UUID.randomUUID().toString()) }
+        agent.shared.resumed = inbox::announce
+        inbox.start()
+    }
+    val queue = TurnQueue(app, scope, conversation, agent) { Http.reachable(settings.current.baseUrl) }.also { it.start() }
     val health = HealthMonitor(app, settings, conversation.turns, scope)
 }

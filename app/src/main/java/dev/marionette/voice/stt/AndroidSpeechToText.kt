@@ -36,14 +36,18 @@ class AndroidSpeechToText(private val context: Context) : SpeechToText {
     override suspend fun start(language: String, extraLanguages: List<String>, onPartial: (String) -> Unit): SttSession = withContext(Dispatchers.Main) {
         if (Build.VERSION.SDK_INT < 33) throw SttException("Android 13 or newer is required for on-device speech recognition.")
         val onDevice = SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        val recognizer = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
-        val pipe = ParcelFileDescriptor.createPipe()
-        val session = Session(recognizer, pipe[0], ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]), onPartial)
+        val session = Session(onDevice, language, extraLanguages, onPartial)
+        session.begin()
+        Logger.i("Android STT started (onDevice=$onDevice, language=${language.ifBlank { "default" }}, switch=${extraLanguages.joinToString().ifBlank { "off" }})")
+        session
+    }
+
+    private fun intent(onDevice: Boolean, language: String, extraLanguages: List<String>, source: ParcelFileDescriptor): Intent {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, AudioSpec.SAMPLE_RATE)
@@ -56,68 +60,121 @@ class AndroidSpeechToText(private val context: Context) : SpeechToText {
             intent.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION)
             intent.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, ArrayList(listOf(primary) + extraLanguages))
         }
-        try {
-            recognizer.setRecognitionListener(session.listener)
-            recognizer.startListening(intent)
-        } catch (e: Exception) {
-            session.cancel()
-            throw SttException("Speech recognition did not start: ${e.message}")
-        }
-        Logger.i("Android STT started (onDevice=$onDevice, language=${language.ifBlank { "default" }}, switch=${extraLanguages.joinToString().ifBlank { "off" }})")
-        session
+        return intent
     }
 
     private inner class Session(
-        private val recognizer: SpeechRecognizer,
-        private val readSide: ParcelFileDescriptor,
-        private val output: OutputStream,
+        private val onDevice: Boolean,
+        private val language: String,
+        private val extraLanguages: List<String>,
         private val onPartial: (String) -> Unit,
     ) : SttSession {
         private val result = CompletableDeferred<String>()
-        @Volatile private var latestPartial = ""
+        private val heard = mutableListOf<String>()
+        @Volatile private var segment: Segment? = null
         @Volatile private var closed = false
         @Volatile private var cancelled = false
-        private val queue = LinkedBlockingQueue<ByteArray>()
-        private val writer = Thread({
+        private var restarts = 0
+
+        fun begin() {
+            val next = Segment()
+            segment = next
             try {
-                while (true) {
-                    val chunk = queue.take()
-                    if (chunk.isEmpty()) break
-                    output.write(chunk)
+                next.recognizer.setRecognitionListener(next.listener)
+                next.recognizer.startListening(intent(onDevice, language, extraLanguages, next.readSide))
+            } catch (e: Exception) {
+                next.close()
+                throw SttException("Speech recognition did not start: ${e.message}")
+            }
+        }
+
+        private fun joined(partial: String = ""): String = (heard + partial).filter { it.isNotBlank() }.joinToString(" ").trim()
+
+        private fun ended(segment: Segment, text: String) {
+            if (segment !== this.segment || result.isCompleted || cancelled) return
+            if (closed || restarts >= MAX_RESTARTS) {
+                result.complete(joined(text))
+                return
+            }
+            if (text.isNotBlank()) heard += text
+            restarts++
+            Logger.i("Android STT ended before the app endpoint, listening again")
+            segment.close()
+            runCatching { begin() }.onFailure {
+                Logger.w("Android STT restart failed", it)
+                result.complete(joined())
+            }
+        }
+
+        private inner class Segment {
+            val recognizer: SpeechRecognizer = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
+            private val pipe = ParcelFileDescriptor.createPipe()
+            val readSide: ParcelFileDescriptor = pipe[0]
+            private val output: OutputStream = ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])
+            @Volatile var latestPartial = ""
+            @Volatile private var audioClosed = false
+            private val queue = LinkedBlockingQueue<ByteArray>()
+            private val writer = Thread({
+                try {
+                    while (true) {
+                        val chunk = queue.take()
+                        if (chunk.isEmpty()) break
+                        output.write(chunk)
+                    }
+                } catch (_: IOException) {
+                } catch (_: InterruptedException) {
+                } finally {
+                    runCatching { output.close() }
                 }
-            } catch (_: IOException) {
-            } catch (_: InterruptedException) {
-            } finally {
-                runCatching { output.close() }
-            }
-        }, "stt-writer").apply { start() }
+            }, "stt-writer").apply { start() }
 
-        val listener = object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            val listener = object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
-            override fun onPartialResults(partialResults: Bundle?) {
-                if (result.isCompleted || cancelled) return
-                text(partialResults)?.takeIf { it.isNotBlank() }?.let {
-                    latestPartial = it
-                    onPartial(it)
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (result.isCompleted || cancelled || segment !== this@Segment) return
+                    text(partialResults)?.takeIf { it.isNotBlank() }?.let {
+                        latestPartial = it
+                        onPartial(joined(it))
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    ended(this@Segment, text(results)?.takeIf { it.isNotBlank() } ?: latestPartial)
+                }
+
+                override fun onError(error: Int) {
+                    Logger.w("Android STT error $error")
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || (closed && latestPartial.isNotBlank())) {
+                        ended(this@Segment, latestPartial)
+                    } else if (!result.isCompleted && segment === this@Segment) {
+                        if (heard.isNotEmpty() || latestPartial.isNotBlank()) result.complete(joined(latestPartial))
+                        else result.completeExceptionally(SttException(errorName(error), languageMissing = error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
+                    }
                 }
             }
 
-            override fun onResults(results: Bundle?) {
-                result.complete(text(results)?.takeIf { it.isNotBlank() } ?: latestPartial)
+            fun offer(bytes: ByteArray) {
+                if (!audioClosed) queue.offer(bytes)
             }
 
-            override fun onError(error: Int) {
-                Logger.w("Android STT error $error")
-                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || (closed && latestPartial.isNotBlank())) {
-                    result.complete(latestPartial)
-                } else if (!result.isCompleted) {
-                    result.completeExceptionally(SttException(errorName(error), languageMissing = error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE))
+            fun closeAudio() {
+                if (audioClosed) return
+                audioClosed = true
+                queue.offer(ByteArray(0))
+            }
+
+            fun close() {
+                closeAudio()
+                main.post {
+                    runCatching { recognizer.cancel() }
+                    runCatching { recognizer.destroy() }
+                    runCatching { readSide.close() }
                 }
             }
         }
@@ -126,39 +183,27 @@ class AndroidSpeechToText(private val context: Context) : SpeechToText {
             if (closed) return
             val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
             for (i in 0 until count) bytes.putShort(pcm[i])
-            queue.offer(bytes.array())
+            segment?.offer(bytes.array())
         }
 
         override suspend fun finish(): String {
-            closeAudio()
-            main.post { runCatching { recognizer.stopListening() } }
+            closed = true
+            val last = segment
+            last?.closeAudio()
+            main.post { runCatching { last?.recognizer?.stopListening() } }
             try {
-                val text = withTimeoutOrNull(FINISH_TIMEOUT_MILLIS) { result.await() } ?: latestPartial
+                val text = withTimeoutOrNull(FINISH_TIMEOUT_MILLIS) { result.await() } ?: joined(segment?.latestPartial.orEmpty())
                 return text.trim()
             } finally {
-                destroy()
+                segment?.close()
             }
         }
 
         override fun cancel() {
             cancelled = true
-            closeAudio()
-            result.cancel()
-            destroy()
-        }
-
-        private fun closeAudio() {
-            if (closed) return
             closed = true
-            queue.offer(ByteArray(0))
-        }
-
-        private fun destroy() {
-            main.post {
-                runCatching { recognizer.cancel() }
-                runCatching { recognizer.destroy() }
-                runCatching { readSide.close() }
-            }
+            result.cancel()
+            segment?.close()
         }
 
         private fun text(bundle: Bundle?): String? =
@@ -167,6 +212,7 @@ class AndroidSpeechToText(private val context: Context) : SpeechToText {
 
     companion object {
         private const val FINISH_TIMEOUT_MILLIS = 6_000L
+        private const val MAX_RESTARTS = 5
         private const val SUPPORT_TIMEOUT_MILLIS = 3_000L
 
         fun downloadLanguage(context: Context, language: String): Boolean {

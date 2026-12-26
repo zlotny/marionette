@@ -12,6 +12,7 @@
     <string name="state_collapsed">Plegado</string>
     <string name="home_jump_latest">Ir al último mensaje</string>
     <string name="access_blocked">Bloqueado. Toca Abrir ajustes y permítelo en Permisos.</string>
+    <string name="access_skippable">No permitido. Puedes continuar y permitirlo después en Ajustes, Permisos.</string>
     <string name="access_open_settings">Abrir ajustes</string>
     <string name="access_restricted_hint">¿Aparece en gris? Abre Información de la app, toca ⋮, elige Permitir ajustes restringidos y vuelve aquí.</string>
     <string name="wake_phrase_default">Oye %1$s</string>
@@ -48,7 +49,6 @@
     <string name="on_device_downloading">Descargando…</string>
     <string name="on_device_ready">Listo en este móvil.</string>
     <string name="attach_recent_photo">Foto reciente</string>
-    <string name="drawer_more">Ajustes y actividad</string>
     <string name="appearance_title">Aspecto</string>
     <string name="appearance_summary">Cabecera, lista de chats y tamaño de texto</string>
     <string name="appearance_group_chat">Chat</string>
@@ -87,8 +87,9 @@
     <string name="notifications_title">Notificaciones</string>
     <string name="notifications_note">Marionette solo te avisa cuando no está en pantalla. Toca una notificación para abrir su chat.</string>
     <string name="notifications_group_when">Avisarme cuando</string>
-    <string name="speak_updates">Tu agente acaba una tarea en segundo plano</string>
-    <string name="speak_updates_body">El móvil dice el resultado en voz alta por el audio activo y luego escucha tu respuesta. En horas de silencio o con No molestar solo avisa con una notificación.</string>
+    <string name="notifications_group_background">Tareas en segundo plano</string>
+    <string name="speak_all_updates">Decir todos los resultados en voz alta</string>
+    <string name="speak_all_updates_body">Cuando tu agente acaba una tarea en segundo plano recibes una notificación, o te lo dice por voz si se lo pediste. Actívalo para oír todos los resultados; después el móvil escucha tu respuesta. En horas de silencio o con No molestar solo llega la notificación.</string>
     <string name="notify_replies">Un chat escrito recibe respuesta</string>
     <string name="notify_replies_body">La respuesta final de un mensaje que escribiste.</string>
     <string name="notify_voice_replies">Una respuesta de voz no se leyó</string>
@@ -107,6 +108,7 @@
     <string name="notice_question">Tu agente tiene una pregunta</string>
     <string name="notice_attention">Necesita tu permiso</string>
     <string name="notice_failed">La petición falló</string>
+    <string name="notice_unheard">Respuesta interrumpida</string>
     <string name="notice_hidden">Abre Marionette para verlo.</string>
     <string name="haptics_group">Vibración</string>
     <string name="haptics_touch">Toques</string>
@@ -174,11 +176,11 @@
     <string name="labs_not_recording">No se graba nada</string>
     <string name="labs_group_record">Grabar</string>
     <string name="labs_audio">Audio del micrófono</string>
-    <string name="labs_audio_body">Todo lo que oye el micrófono mientras Marionette escucha. Últimas 4 horas, unos 115 MB por hora.</string>
+    <string name="labs_audio_body">Todo lo que oye el micrófono mientras Marionette escucha, tal como se graba y después de reducir el ruido. Últimas 24 horas de escucha, unos 230 MB por hora. Con menos de 8 GB libres, últimas 4 horas.</string>
     <string name="labs_commands">Peticiones</string>
-    <string name="labs_commands_body">Por cada petición: el audio, el audio enviado al reconocedor, la transcripción, el final de la voz y el reconocedor usado. Últimas 300.</string>
+    <string name="labs_commands_body">Por cada petición: el audio, el audio enviado al reconocedor, la transcripción, el final de la voz y el reconocedor usado. Últimas 1000.</string>
     <string name="labs_logs">Registros y estado del teléfono</string>
-    <string name="labs_logs_body">Registros completos de la app con transcripciones, trazas de cada turno, y dispositivos de audio, red, batería y pantalla cada 30 s y en cada cambio.</string>
+    <string name="labs_logs_body">Registros completos de la app con transcripciones, trazas de cada turno, grabaciones de activación, una copia de tu entrenamiento de voz, y dispositivos de audio, red, batería y pantalla cada 30 s y en cada cambio.</string>
     <string name="labs_group_data">Datos</string>
     <string name="labs_mark">Marcar un problema ahora</string>
     <plurals name="labs_mark_body">
@@ -191,4 +193,33 @@
     <string name="labs_delete_title">¿Borrar todos los datos de Labs?</string>
     <string name="labs_delete_confirm">Se borran %1$s de grabaciones, registros y marcas. Los interruptores no cambian.</string>
     <string name="labs_folder">Carpeta: %1$s</string>
+    <string name="notice_resend_dropped">Petición no enviada</string>
+    <string name="notice_sms_failed">No se ha podido enviar un SMS</string>
+    <string name="notice_scheduled_failed">Ha fallado una acción programada: %1$s</string>
+    <string name="notice_scheduled_failed_body">%1$s no se ha podido completar.</string>
+    <string name="notice_scheduled_missed">No se ha hecho: el teléfono estaba apagado a esa hora.</string>
+    <plurals name="work_used">
+        <item quantity="one">Usó %d herramienta</item>
+        <item quantity="many">Usó %d herramientas</item>
+        <item quantity="other">Usó %d herramientas</item>
+    </plurals>
+    <plurals name="work_failed">
+        <item quantity="one">%d falló</item>
+        <item quantity="many">%d fallaron</item>
+        <item quantity="other">%d fallaron</item>
+    </plurals>
+    <plurals name="work_earlier">
+        <item quantity="one">Ver %d anterior</item>
+        <item quantity="many">Ver %d anteriores</item>
+        <item quantity="other">Ver %d anteriores</item>
+    </plurals>
+    <string name="work_show">Ver el detalle</string>
+    <string name="work_hide">Ocultar el detalle</string>
+    <string name="work_input">Datos</string>
+    <string name="work_result">Resultado</string>
+    <string name="work_seconds">%1$d s</string>
+    <string name="work_minutes">%1$d min %2$d s</string>
+    <string name="home_by_voice">Por voz</string>
+    <string name="home_retry">Reintentar</string>
+    <string name="reply_actions">Acciones de la respuesta</string>
 </resources>

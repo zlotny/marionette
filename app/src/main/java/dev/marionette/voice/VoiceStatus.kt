@@ -12,7 +12,7 @@ enum class VoicePhase { OFF, PAUSED, WAITING, LISTENING, TRANSCRIBING, THINKING,
 
 val VoicePhase.idle: Boolean get() = this == VoicePhase.OFF || this == VoicePhase.PAUSED || this == VoicePhase.WAITING
 
-enum class TriggerSource { WAKE_WORD, HEADSET, ASSIST, BUTTON, NOTIFICATION, AGENT }
+enum class TriggerSource { WAKE_WORD, HEADSET, ASSIST, BUTTON, NOTIFICATION, AGENT, CHAT }
 
 data class VoiceStatus(
     val phase: VoicePhase = VoicePhase.OFF,
@@ -26,6 +26,8 @@ data class VoiceStatus(
     val lastTrigger: TriggerSource? = null,
     val enrolledPhrases: Int = 0,
     val enrollRejected: Boolean = false,
+    val enrollFailed: Boolean = false,
+    val enrollUnheard: Boolean = false,
     val enrollingSpeech: Boolean = false,
     val inputDevice: String? = null,
     val lastError: String? = null,
@@ -35,9 +37,18 @@ data class VoiceStatus(
     val lastStopAt: Long = 0,
     val lastCancelAt: Long = 0,
     val speaking: Boolean = false,
-)
+    val followUp: Boolean = false,
+    val quiet: Boolean = false,
+    val typing: Boolean = false,
+    val micTaken: Boolean = false,
+    val micError: String? = null,
+) {
+    val wakeListening: Boolean get() = phase == VoicePhase.WAITING && wakeArmed && !typing && !micTaken && micError == null
+}
 
 data class SpeechProgress(val text: String = "", val spokenTo: Int = 0, val aheadTo: Int = 0, val rate: Float = 1f, val timed: Boolean = false)
+
+data class Hearing(val level: Float = 0f, val voice: Boolean = false, val fading: Float = 0f)
 
 object VoiceBus {
     private val _status = MutableStateFlow(VoiceStatus())
@@ -54,6 +65,13 @@ object VoiceBus {
 
     fun level(value: Float) {
         _level.value = value
+    }
+
+    private val _hearing = MutableStateFlow(Hearing())
+    val hearing: StateFlow<Hearing> = _hearing.asStateFlow()
+
+    fun hearing(value: Hearing) {
+        _hearing.value = value
     }
 
     private val _speechLevel = MutableStateFlow(0f)

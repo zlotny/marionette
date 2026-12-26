@@ -15,8 +15,10 @@ import dev.marionette.core.Logger
 import dev.marionette.core.parseObject
 import dev.marionette.llm.Provider
 import dev.marionette.settings.Credential
+import dev.marionette.settings.OverlayStyle
 import dev.marionette.settings.SttCloud
 import dev.marionette.settings.SttEngine
+import dev.marionette.settings.TextSize
 import dev.marionette.settings.TtsEngine
 import dev.marionette.tools.ToolContext
 import dev.marionette.voice.AudioSpec
@@ -56,8 +58,16 @@ class DebugReceiver : BroadcastReceiver() {
                             ttsEngine = intent.getStringExtra("tts_engine")?.let { TtsEngine.valueOf(it.uppercase()) } ?: s.ttsEngine,
                             followUpSeconds = intent.getIntExtra("follow_up", s.followUpSeconds),
                             wakeOverlay = intent.getBooleanExtra("overlay", s.wakeOverlay),
+                            overlayStyle = intent.getStringExtra("overlay_style")?.let { OverlayStyle.valueOf(it.uppercase()) } ?: s.overlayStyle,
+                            overlayText = intent.getStringExtra("overlay_text")?.let { TextSize.valueOf(it.uppercase()) } ?: s.overlayText,
                             phoneVolume = intent.getIntExtra("phone_volume", s.phoneVolume),
                             earconVolume = intent.getIntExtra("earcon_volume", s.earconVolume),
+                            reduceNoise = intent.getBooleanExtra("reduce_noise", s.reduceNoise),
+                            quietHours = intent.getBooleanExtra("quiet", s.quietHours),
+                            quietStart = intent.getIntExtra("quiet_start", s.quietStart),
+                            quietEnd = intent.getIntExtra("quiet_end", s.quietEnd),
+                            labsAudio = intent.getBooleanExtra("labs", s.labsAudio),
+                            labsLogs = intent.getBooleanExtra("labs", s.labsLogs),
                         ).let { next -> intent.getStringExtra("key")?.let { next.withKey(Credential.of(provider), it) } ?: next }
                     }
                     if (intent.hasExtra("stt_url")) VoiceService.sttUrlOverride = intent.getStringExtra("stt_url")?.ifBlank { null }

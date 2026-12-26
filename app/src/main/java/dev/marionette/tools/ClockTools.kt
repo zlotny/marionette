@@ -69,13 +69,25 @@ class SetTimerTool : Tool {
             .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         args.string("label")?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
+        val checkable = MarionetteNotificationListener.instance != null && !ClockTimers.clockVisible()
+        val before = if (checkable) ClockTimers.list().size else 0
         return when (ctx.launcher.launch(intent, "timer", unlock = false)) {
             LaunchStatus.FAILED -> ToolResults.error("no_clock_app", "No clock app accepted the timer.")
             else -> {
+                val target = System.currentTimeMillis() + seconds * 1000L
+                val seen = !checkable || ClockTimers.clockVisible() || Verify.within {
+                    val now = ClockTimers.list()
+                    now.size > before || now.any { t -> t.endsAt?.let { kotlin.math.abs(it - target) < TIMER_MATCH_MILLIS } == true }
+                }
+                if (!seen) return ToolResults.error("not_confirmed", "The clock app got the request, but no new timer appeared within ${Verify.WAIT_MILLIS / 1000} s. Tell the user you could not confirm the timer and suggest checking the clock app.")
                 TimerLedger.add(ctx.context, seconds, args.string("label"))
                 ToolResults.ok("seconds" to seconds, "ends_at" to endTime(seconds))
             }
         }
+    }
+
+    private companion object {
+        const val TIMER_MATCH_MILLIS = 3_000L
     }
 
     private fun endTime(seconds: Int): String {
@@ -125,8 +137,8 @@ class SetAlarmTool : Tool {
             val now = System.currentTimeMillis()
             if (target <= now) return ToolResults.error("bad_arguments", "That date and time are in the past.")
             if (target - now > DAY_MILLIS) {
-                val at = target - DAY_MILLIS + MINUTE_MILLIS
-                ScheduledActions.add(ctx.context, at, "alarm ${LocalTimes.format(target, false)}", listOf(ScheduledCall(name, JsonObject(args - "date"))))
+                val at = java.time.Instant.ofEpochMilli(target).atZone(java.time.ZoneId.systemDefault()).minusDays(1).plusMinutes(1).toInstant().toEpochMilli()
+                ScheduledActions.add(ctx.context, at, "alarm ${LocalTimes.format(target, false)}", listOf(ScheduledCall(name, JsonObject(args - "date"))), target)
                 return ToolResults.ok("status" to "scheduled", "time" to "%02d:%02d".format(Locale.ROOT, hour, minute), "rings_at" to LocalTimes.format(target, false), "set_in_clock_at" to LocalTimes.format(at, false))
             }
         }
@@ -143,9 +155,14 @@ class SetAlarmTool : Tool {
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         args.string("label")?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
         if (days.isNotEmpty()) intent.putExtra(AlarmClock.EXTRA_DAYS, ArrayList(days))
+        val alarms = ctx.context.getSystemService(AlarmManager::class.java)
+        val nextBefore = alarms.nextAlarmClock?.triggerTime
+        val becomesNext = nextBefore == null || ringsAt < nextBefore - MINUTE_MILLIS
         return when (ctx.launcher.launch(intent, "alarm", unlock = false)) {
             LaunchStatus.FAILED -> ToolResults.error("no_clock_app", "No clock app accepted the alarm.")
-            else -> ToolResults.ok("time" to "%02d:%02d".format(Locale.ROOT, hour, minute), "rings_at" to LocalTimes.format(ringsAt, false), "repeats" to days.isNotEmpty().takeIf { it })
+            else -> if (becomesNext && !Verify.within { alarms.nextAlarmClock?.triggerTime?.let { kotlin.math.abs(it - ringsAt) < MINUTE_MILLIS } == true }) {
+                ToolResults.error("not_confirmed", "The clock app got the request, but Android does not show the new alarm as the next one. Tell the user you could not confirm the alarm and suggest checking the clock app.")
+            } else ToolResults.ok("time" to "%02d:%02d".format(Locale.ROOT, hour, minute), "rings_at" to LocalTimes.format(ringsAt, false), "repeats" to days.isNotEmpty().takeIf { it })
         }
     }
 
@@ -224,7 +241,7 @@ class DismissAlarmTool : Tool {
                     }
                     if (target - now > SKIP_WINDOW_MILLIS) {
                         val at = target - SKIP_WINDOW_MILLIS
-                        ScheduledActions.add(ctx.context, at, "skip alarm ${LocalTimes.format(target, false)}", listOf(ScheduledCall(name, JsonObject(args - "date"))))
+                        ScheduledActions.add(ctx.context, at, "skip alarm ${LocalTimes.format(target, false)}", listOf(ScheduledCall(name, JsonObject(args - "date"))), target)
                         return ToolResults.ok("status" to "scheduled", "skips" to LocalTimes.format(target, false), "skipped_by_app_at" to LocalTimes.format(at, false))
                     }
                 }
@@ -243,17 +260,26 @@ class DismissAlarmTool : Tool {
             }
         }
         val searched = timeText != null || label != null
+        val wasRinging = !searched && ClockAlarms.ringing() == true
+        val alarms = ctx.context.getSystemService(AlarmManager::class.java)
+        val nextBefore = alarms.nextAlarmClock?.triggerTime
         return when (ctx.launcher.launch(intent, "alarm", unlock = false)) {
             LaunchStatus.FAILED -> ToolResults.error("no_clock_app", "No clock app accepted the request.")
             else -> {
                 if (searched && withTimeoutOrNull(PICKER_WAIT_MILLIS) { while (!ClockTimers.clockVisible()) delay(PICKER_POLL_MILLIS); true } == true) {
                     MarionetteAccessibilityService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
                     return ToolResults.error(
-                        "several_alarms",
-                        "Several alarms match, so the clock app asked which one; nothing was dismissed. Ask the user which alarm (label or days), then call again with label.",
+                        "no_single_match",
+                        "The clock app opened its alarm list instead of acting, so no single alarm matched (none, or several). Nothing was dismissed. Ask the user which alarm (label or days), or check next_alarm, then call again.",
                     )
                 }
-                ToolResults.ok("status" to "sent to the clock app")
+                when {
+                    wasRinging -> if (Verify.within { ClockAlarms.ringing() == false }) ToolResults.ok("status" to "dismissed")
+                        else ToolResults.error("not_confirmed", "The clock app got the request, but the alarm still rings. Tell the user.")
+                    !searched && nextBefore != null -> if (Verify.within { alarms.nextAlarmClock?.triggerTime != nextBefore }) ToolResults.ok("status" to "dismissed")
+                        else ToolResults.error("not_confirmed", "The clock app got the request, but Android still shows the same next alarm. Tell the user you could not confirm it.")
+                    else -> ToolResults.ok("status" to "sent to the clock app")
+                }
             }
         }
     }
@@ -272,6 +298,14 @@ private suspend fun stopTimer(ctx: ToolContext): JsonObject =
         LaunchStatus.FAILED -> ToolResults.error("no_clock_app", "No clock app accepted the request.")
         else -> ToolResults.ok("status" to "stopped the ringing timer", "note" to "A timer was ringing, not an alarm. No alarm was changed.")
     }
+
+object Verify {
+    const val WAIT_MILLIS = 2_000L
+    private const val POLL_MILLIS = 50L
+
+    suspend fun within(check: () -> Boolean): Boolean =
+        withTimeoutOrNull(WAIT_MILLIS) { while (!check()) delay(POLL_MILLIS); true } == true
+}
 
 object ClockAlarms {
     fun ringing(): Boolean? {
@@ -299,11 +333,17 @@ class SnoozeAlarmTool : Tool {
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
+        val ringing = ClockAlarms.ringing()
+        if (ringing == false) return ToolResults.error("not_ringing", "No alarm is ringing, so there is nothing to snooze.")
         val intent = Intent(AlarmClock.ACTION_SNOOZE_ALARM)
         args.int("minutes")?.coerceIn(1, 60)?.let { intent.putExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, it) }
         return when (ctx.launcher.launch(intent, "alarm", unlock = false)) {
             LaunchStatus.FAILED -> ToolResults.error("no_clock_app", "No clock app accepted the request.")
-            else -> ToolResults.ok("status" to "snoozed")
+            else -> when {
+                ringing == null -> ToolResults.ok("status" to "sent to the clock app")
+                Verify.within { ClockAlarms.ringing() == false } -> ToolResults.ok("status" to "snoozed")
+                else -> ToolResults.error("not_confirmed", "The clock app got the request, but the alarm still rings. Tell the user.")
+            }
         }
     }
 }
@@ -478,15 +518,16 @@ class TimersTool : Tool {
     override fun endsTurn(args: JsonObject, result: JsonObject) = args.string("action") != "list" && result.isDone()
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
-        if (MarionetteNotificationListener.instance == null) {
-            return ToolResults.error("missing_permission", "Notification access is off. Ask the user to enable it in Marionette settings.")
-        }
+        if (Access.listener(ctx.context) == null) return Access.listenerMissing(ctx.context)
         val action = args.string("action") ?: return ToolResults.error("bad_arguments", "action is required.")
         ClockTimers.leaveClock()
         val merged = ClockTimers.merged(ctx.context)
         val all = merged.timers
         if (action == "list") return ToolResults.ok("count" to all.size, "timers" to all.map(::view), "note" to merged.note)
-        if (action == "stop" && all.none { it.state == "ringing" }) return dismissRinging(ctx)
+        if (action == "stop" && all.none { it.state == "ringing" }) {
+            if (MarionetteNotificationListener.instance != null && !ClockTimers.clockVisible()) return ToolResults.error("not_ringing", "No timer is ringing.")
+            return dismissRinging(ctx)
+        }
         val label = args.string("label")?.takeIf { it.isNotBlank() }?.let(InstalledApps::fold)
         val byLabel = all.filter { label == null || label in InstalledApps.fold("${it.label.orEmpty()} ${it.text.orEmpty()}") }
             .ifEmpty { all.takeIf { it.size == 1 && it[0].label == null }.orEmpty() }
@@ -563,7 +604,7 @@ class TimersTool : Tool {
             button.actionIntent.send()
             withTimeoutOrNull(PRESS_WAIT_MILLIS) {
                 while (ClockTimers.active().firstOrNull { it.key == key }?.let { it.notification.`when` == sbn.notification.`when` && it.postTime == sbn.postTime } == true) delay(POLL_MILLIS)
-            }
+            } ?: return false
         }
         return true
     }
@@ -600,7 +641,7 @@ class TimersTool : Tool {
 
     companion object {
         private const val MAX_ADD_MINUTES = 60
-        private const val PRESS_WAIT_MILLIS = 400L
+        private const val PRESS_WAIT_MILLIS = 1_500L
         private const val UPDATE_WAIT_MILLIS = 2_500L
         private const val POLL_MILLIS = 40L
     }

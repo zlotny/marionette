@@ -1,5 +1,6 @@
 package dev.marionette.llm
 
+import dev.marionette.core.CallObserver
 import dev.marionette.core.AppJson
 import dev.marionette.core.Http
 import dev.marionette.core.arr
@@ -35,6 +36,7 @@ class OpenAiChatBackend(
     private val reasoning: Reasoning? = null,
     private val modelHeader: String? = null,
     private val emptyParameters: Boolean = false,
+    private val emptyText: String? = null,
     private val client: OkHttpClient = Http.agent,
 ) : LlmBackend {
 
@@ -45,20 +47,23 @@ class OpenAiChatBackend(
         noTools: Boolean,
         onAccepted: () -> Unit,
         onUpload: (written: Long, total: Long) -> Unit,
+        onRun: (String) -> Unit,
         onText: (String) -> Unit,
     ): LlmReply = withContext(Dispatchers.IO) {
         val body = requestBody(system, messages, tools, noTools)
         val request = authorized(Request.Builder().url("${baseUrl.trimEnd('/')}/chat/completions"))
+            .tag(CallObserver::class.java, coroutineContext[CallObserver])
             .header("Accept", "text/event-stream")
             .post(ProgressBody(AppJson.encodeToString(JsonObject.serializer(), body).toByteArray().also { Logger.i("Agent request ${it.size} bytes") }, Http.JSON, onUpload))
             .build()
         client.newCall(request).readCancellable { response ->
             if (!response.isSuccessful) throw response.toLlmException()
             onAccepted()
-            val accumulator = Accumulator()
+            val accumulator = Accumulator(emptyText)
             val contentType = response.header("Content-Type").orEmpty()
             if (contentType.contains("event-stream")) {
                 var finished = false
+                var run: String? = null
                 response.body.source().forEachSseEvent { event ->
                     if (event.data == "[DONE]") {
                         finished = true
@@ -66,6 +71,7 @@ class OpenAiChatBackend(
                     }
                     val chunk = parseObject(event.data)
                     chunk["error"].obj()?.let { throw LlmException(null, it.string("message") ?: event.data) }
+                    if (run == null) run = chunk.string("id")?.also(onRun)
                     accumulator.chunk(chunk, onText)
                 }
                 if (!finished && !accumulator.finished) throw StreamCut()
@@ -202,8 +208,9 @@ class OpenAiChatBackend(
 
     private class PartialCall(var id: String = "", var name: String = "", val arguments: StringBuilder = StringBuilder())
 
-    private class Accumulator {
+    private class Accumulator(private val emptyText: String?) {
         private val text = StringBuilder()
+        private var runId: String? = null
         private val calls = sortedMapOf<Int, PartialCall>()
         private var usage: Usage? = null
         private var stopReason: String? = null
@@ -211,10 +218,11 @@ class OpenAiChatBackend(
 
         fun chunk(chunk: JsonObject, onText: (String) -> Unit) {
             readUsage(chunk)
+            chunk.string("id")?.let { runId = it }
             val choice = chunk["choices"].arr()?.firstOrNull().obj() ?: return
             choice.string("finish_reason")?.let { stopReason = it }
             val delta = choice["delta"].obj() ?: return
-            delta["content"].text()?.takeIf { it.isNotEmpty() }?.let {
+            delta["content"].text()?.takeIf { it.isNotEmpty() && it.trim() != emptyText }?.let {
                 text.append(it)
                 onText(it)
             }
@@ -232,10 +240,11 @@ class OpenAiChatBackend(
 
         fun full(body: JsonObject, onText: (String) -> Unit) {
             readUsage(body)
+            body.string("id")?.let { runId = it }
             val choice = body["choices"].arr()?.firstOrNull().obj() ?: return
             choice.string("finish_reason")?.let { stopReason = it }
             val message = choice["message"].obj() ?: return
-            message.string("content")?.takeIf { it.isNotEmpty() }?.let {
+            message.string("content")?.takeIf { it.isNotEmpty() && it.trim() != emptyText }?.let {
                 text.append(it)
                 onText(it)
             }
@@ -262,6 +271,7 @@ class OpenAiChatBackend(
             },
             usage,
             stopReason = stopReason,
+            runId = runId,
         )
     }
 

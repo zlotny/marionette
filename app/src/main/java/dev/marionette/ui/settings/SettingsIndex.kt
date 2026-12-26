@@ -69,7 +69,7 @@ object SettingsIndex {
         )))
         addAll(under(Icons.Rounded.RecordVoiceOver, SettingsNavigation.Wake, voice, R.string.settings_wake, titles = listOf(
             R.string.wake_enabled, R.string.speaker_end, R.string.wake_headset, R.string.wake_notification_talk,
-            R.string.wake_overlay, R.string.wake_screen_on, R.string.quiet_hours, R.string.wake_delete,
+            R.string.wake_overlay, R.string.overlay_style, R.string.overlay_text, R.string.wake_screen_on, R.string.quiet_hours, R.string.wake_delete,
         )))
         add(SettingsEntry(R.string.voice_test_title, SettingsNavigation.VoiceTest, Icons.Rounded.RecordVoiceOver, listOf(voice, R.string.settings_wake)))
         add(SettingsEntry(R.string.activations_title, SettingsNavigation.Activations, Icons.Rounded.RecordVoiceOver, listOf(voice, R.string.settings_wake)))
@@ -105,7 +105,7 @@ object SettingsIndex {
             R.string.haptics_group, R.string.haptics_touch, R.string.haptics_messages, R.string.haptics_voice,
         )))
         addAll(under(Icons.Rounded.Notifications, SettingsNavigation.Notifications, app, R.string.notifications_title, titles = listOf(
-            R.string.speak_updates, R.string.notify_replies, R.string.notify_voice_replies, R.string.notify_questions, R.string.notify_attention,
+            R.string.speak_all_updates, R.string.notify_replies, R.string.notify_voice_replies, R.string.notify_questions, R.string.notify_attention,
             R.string.notify_errors, R.string.notify_preview, R.string.notifications_system,
         )))
         addAll(under(Icons.Rounded.Info, SettingsNavigation.About, app, R.string.settings_about, titles = listOf(

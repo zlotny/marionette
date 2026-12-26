@@ -12,6 +12,7 @@
     <string name="state_collapsed">Collapsed</string>
     <string name="home_jump_latest">Go to the latest message</string>
     <string name="access_blocked">Blocked. Tap Open settings and allow it under Permissions.</string>
+    <string name="access_skippable">Not allowed. You can continue and allow it later in Settings, Permissions.</string>
     <string name="access_open_settings">Open settings</string>
     <string name="access_restricted_hint">Greyed out? Open App info, tap ⋮, choose Allow restricted settings, then come back.</string>
     <string name="wake_phrase_default">Hey %1$s</string>
@@ -48,7 +49,6 @@
     <string name="on_device_downloading">Downloading…</string>
     <string name="on_device_ready">Ready on this phone.</string>
     <string name="attach_recent_photo">Recent photo</string>
-    <string name="drawer_more">Settings and activity</string>
     <string name="appearance_title">Appearance</string>
     <string name="appearance_summary">Header, chat list and text size</string>
     <string name="appearance_group_chat">Chat</string>
@@ -87,8 +87,9 @@
     <string name="notifications_title">Notifications</string>
     <string name="notifications_note">Marionette only notifies you when it is not on screen. Tap a notification to open its chat.</string>
     <string name="notifications_group_when">Notify me when</string>
-    <string name="speak_updates">Your agent finishes a background task</string>
-    <string name="speak_updates_body">The phone says the result out loud on the audio in use, then listens for your answer. During quiet hours or Do not disturb it only notifies.</string>
+    <string name="notifications_group_background">Background tasks</string>
+    <string name="speak_all_updates">Say every result out loud</string>
+    <string name="speak_all_updates_body">When your agent finishes a background task you get a notification, or its voice if you asked for it. Turn this on to hear every result; then the phone listens for your answer. During quiet hours or Do not disturb it only notifies.</string>
     <string name="notify_replies">A typed chat gets its answer</string>
     <string name="notify_replies_body">The final answer of a message you typed.</string>
     <string name="notify_voice_replies">A voice answer was not spoken</string>
@@ -107,6 +108,7 @@
     <string name="notice_question">Your agent has a question</string>
     <string name="notice_attention">Approval needed</string>
     <string name="notice_failed">The request failed</string>
+    <string name="notice_unheard">Reply cut off</string>
     <string name="notice_hidden">Open Marionette to see it.</string>
     <string name="haptics_group">Vibration</string>
     <string name="haptics_touch">Touch</string>
@@ -174,11 +176,11 @@
     <string name="labs_not_recording">Nothing is recorded</string>
     <string name="labs_group_record">Record</string>
     <string name="labs_audio">Microphone audio</string>
-    <string name="labs_audio_body">Everything the microphone hears while Marionette listens. Last 4 hours, about 115 MB per hour.</string>
+    <string name="labs_audio_body">Everything the microphone hears while Marionette listens, as recorded and after noise reduction. Last 24 hours of listening, about 230 MB per hour. With less than 8 GB free, last 4 hours.</string>
     <string name="labs_commands">Requests</string>
-    <string name="labs_commands_body">For each request: the audio, the audio sent to recognition, the transcript, the end of speech and the recognizer used. Last 300.</string>
+    <string name="labs_commands_body">For each request: the audio, the audio sent to recognition, the transcript, the end of speech and the recognizer used. Last 1,000.</string>
     <string name="labs_logs">Logs and phone state</string>
-    <string name="labs_logs_body">Full app logs with transcripts, turn traces, and audio devices, network, battery and screen every 30 s and on each change.</string>
+    <string name="labs_logs_body">Full app logs with transcripts, turn traces, wake recordings, a copy of your voice training, and audio devices, network, battery and screen every 30 s and on each change.</string>
     <string name="labs_group_data">Data</string>
     <string name="labs_mark">Mark a problem now</string>
     <plurals name="labs_mark_body">
@@ -190,4 +192,30 @@
     <string name="labs_delete_title">Delete all Labs data?</string>
     <string name="labs_delete_confirm">This deletes %1$s of recordings, logs and marks. Switches stay as they are.</string>
     <string name="labs_folder">Folder: %1$s</string>
+    <string name="notice_resend_dropped">Request not sent</string>
+    <string name="notice_sms_failed">An SMS could not be sent</string>
+    <string name="notice_scheduled_failed">Scheduled action failed: %1$s</string>
+    <string name="notice_scheduled_failed_body">%1$s could not be completed.</string>
+    <string name="notice_scheduled_missed">It did not run: the phone was off at that time.</string>
+    <plurals name="work_used">
+        <item quantity="one">Used %d tool</item>
+        <item quantity="other">Used %d tools</item>
+    </plurals>
+    <plurals name="work_failed">
+        <item quantity="one">%d failed</item>
+        <item quantity="other">%d failed</item>
+    </plurals>
+    <plurals name="work_earlier">
+        <item quantity="one">Show %d earlier</item>
+        <item quantity="other">Show %d earlier</item>
+    </plurals>
+    <string name="work_show">Show details</string>
+    <string name="work_hide">Hide details</string>
+    <string name="work_input">Input</string>
+    <string name="work_result">Result</string>
+    <string name="work_seconds">%1$d s</string>
+    <string name="work_minutes">%1$d min %2$d s</string>
+    <string name="home_by_voice">By voice</string>
+    <string name="home_retry">Try again</string>
+    <string name="reply_actions">Reply actions</string>
 </resources>

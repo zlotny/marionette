@@ -1,5 +1,6 @@
 package dev.marionette.llm
 
+import dev.marionette.core.CallObserver
 import dev.marionette.core.AppJson
 import dev.marionette.core.Http
 import dev.marionette.core.arr
@@ -40,9 +41,11 @@ class AnthropicBackend(
         noTools: Boolean,
         onAccepted: () -> Unit,
         onUpload: (written: Long, total: Long) -> Unit,
+        onRun: (String) -> Unit,
         onText: (String) -> Unit,
     ): LlmReply = withContext(Dispatchers.IO) {
         val request = headers(Request.Builder().url("${baseUrl.trimEnd('/')}/messages"))
+            .tag(CallObserver::class.java, coroutineContext[CallObserver])
             .post(ProgressBody(AppJson.encodeToString(JsonObject.serializer(), requestBody(system, messages, tools, noTools)).toByteArray(), Http.JSON, onUpload))
             .build()
         client.newCall(request).readCancellable { response ->

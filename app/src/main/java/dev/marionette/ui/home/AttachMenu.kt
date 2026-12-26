@@ -1,5 +1,11 @@
 package dev.marionette.ui.home
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.height
+import androidx.compose.animation.core.animateFloatAsState
 import dev.marionette.MarionetteApp
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
@@ -55,8 +61,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.marionette.R
+import dev.marionette.ui.components.AppSheet
 import dev.marionette.agent.AttachmentReader
 import dev.marionette.agent.AttachmentType
 import dev.marionette.agent.Attachments
@@ -136,7 +141,7 @@ fun AttachSheet(onPick: (AttachKind) -> Unit, onDismiss: () -> Unit, onRecent: (
         MarionetteApp.graph.scope.launch { Attachments.add(AttachmentReader.read(context, uri, "image/jpeg")) }
         onDismiss()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    AppSheet(onDismiss) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             RecentPhotos(onPick = recent)
             Option(Icons.Rounded.PhotoCamera, R.string.attach_camera) { pick(AttachKind.CAMERA) }
@@ -154,14 +159,15 @@ private class RecentPhoto(val uri: Uri, val thumbnail: ImageBitmap)
 @Composable
 private fun RecentPhotos(onPick: (Uri) -> Unit) {
     val context = LocalContext.current
-    val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-    if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) return
-    val photos by produceState(emptyList<RecentPhoto>()) { value = withContext(Dispatchers.IO) { recentPhotos(context) } }
-    AnimatedVisibility(photos.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut()) {
+    if (!photosAllowed(context)) return
+    val loaded by produceState(lastPhotos) { value = refreshRecentPhotos(context) }
+    val photos = loaded.orEmpty()
+    val shown by animateFloatAsState(if (photos.isEmpty()) 0f else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "recentPhotos")
+    AnimatedVisibility(loaded?.isEmpty() != true, exit = fadeOut() + shrinkVertically()) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).height(RECENT_SIZE).graphicsLayer { alpha = shown },
     ) {
         items(photos, key = { it.uri.toString() }) { photo ->
             Image(
@@ -175,7 +181,22 @@ private fun RecentPhotos(onPick: (Uri) -> Unit) {
     }
 }
 
-private fun recentPhotos(context: Context): List<RecentPhoto> {
+private fun photosAllowed(context: Context): Boolean {
+    val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+    return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+}
+
+suspend fun preloadRecentPhotos(context: Context) {
+    if (photosAllowed(context)) refreshRecentPhotos(context)
+}
+
+private suspend fun refreshRecentPhotos(context: Context): List<RecentPhoto> = withContext(Dispatchers.IO) {
+    val known = lastPhotos.orEmpty()
+    val fresh = recentPhotos(context, known.associateBy { it.uri })
+    (if (fresh == known) known else fresh).also { lastPhotos = it }
+}
+
+private suspend fun recentPhotos(context: Context, known: Map<Uri, RecentPhoto>): List<RecentPhoto> = coroutineScope {
     val ids = runCatching {
         context.contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
@@ -184,12 +205,15 @@ private fun recentPhotos(context: Context): List<RecentPhoto> {
             "${MediaStore.Images.Media.DATE_ADDED} DESC",
         )?.use { cursor -> buildList { while (cursor.moveToNext() && size < RECENT_COUNT) add(cursor.getLong(0)) } }
     }.getOrNull().orEmpty()
-    return ids.mapNotNull { id ->
+    ids.map { id ->
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-        runCatching { RecentPhoto(uri, context.contentResolver.loadThumbnail(uri, Size(THUMB_PX, THUMB_PX), null).asImageBitmap()) }.getOrNull()
-    }
+        async {
+            known[uri] ?: runCatching { RecentPhoto(uri, context.contentResolver.loadThumbnail(uri, Size(THUMB_PX, THUMB_PX), null).asImageBitmap()) }.getOrNull()
+        }
+    }.awaitAll().filterNotNull()
 }
 
+@Volatile private var lastPhotos: List<RecentPhoto>? = null
 private val RECENT_SIZE = 88.dp
 private const val RECENT_COUNT = 12
 private const val THUMB_PX = 256

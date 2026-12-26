@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -18,9 +19,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.marionette.ui.components.LocalMotion
@@ -38,7 +47,7 @@ private const val UNSPOKEN_ALPHA = 0.38f
 private const val TIMED_STEP_MILLIS = 120
 
 @Composable
-fun ReplyText(reply: String, speaking: Boolean, color: Color, modifier: Modifier = Modifier) {
+fun ReplyText(reply: String, speaking: Boolean, color: Color, maxHeight: Dp, modifier: Modifier = Modifier) {
     val motion = LocalMotion.current
     val chars = remember { Animatable(0f) }
     val hidden = remember { Animatable(0f) }
@@ -93,8 +102,26 @@ fun ReplyText(reply: String, speaking: Boolean, color: Color, modifier: Modifier
         color = color,
         onTextLayout = { layout = it },
         modifier = modifier
-            .heightIn(max = 140.dp)
+            .heightIn(max = maxHeight)
+            .fadeEdges(scroll)
             .then(if (motion.reduced) Modifier else Modifier.revealMask({ layout }, { chars.value }, { hidden.value }, { -scroll.value.toFloat() }))
             .verticalScroll(scroll),
     )
 }
+
+private fun Modifier.fadeEdges(scroll: ScrollState): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val edge = 28.dp.toPx()
+        val top = (scroll.value / edge).coerceIn(0f, 1f)
+        val bottom = ((scroll.maxValue - scroll.value) / edge).coerceIn(0f, 1f)
+        if (top > 0f) drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 1f - top), Color.Black), endY = edge), size = Size(size.width, edge), blendMode = BlendMode.DstIn)
+        if (bottom > 0f) {
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1f - bottom)), startY = size.height - edge, endY = size.height),
+                topLeft = Offset(0f, size.height - edge),
+                size = Size(size.width, edge),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+    }

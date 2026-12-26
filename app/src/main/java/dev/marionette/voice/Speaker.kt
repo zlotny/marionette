@@ -129,11 +129,19 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
     @Volatile var silent = false
         private set
 
+    @Volatile var cut = false
+        private set
+
     suspend fun speak(text: String, language: String, voiceName: String, rate: Float, cloud: SpeechSource? = null, route: AudioRoute = AudioRoute.PHONE, ticket: Int = epoch, gain: Float = 1f) {
         silent = false
+        cut = false
         if (text.isBlank()) return
         val stop = CompletableDeferred<Unit>().also { stopSignal = it }
-        if (ticket != epoch || audio.mode in CallModes.PHONE) return
+        if (ticket != epoch) return
+        if (audio.mode in CallModes.PHONE) {
+            cut = true
+            return
+        }
         val output = Output(route, attributes(route.speechUsage), routes?.info(route.output), gain) { change ->
             if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop.complete(Unit)
         }
@@ -154,6 +162,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             }
             speakSystem(text, language, voiceName, rate, output, stop)
         } finally {
+            cut = stop.isCompleted && ticket == epoch
             rangeBase = -1
             VoiceBus.speechLevel(0f)
             VoiceBus.speech { SpeechProgress() }
@@ -211,7 +220,8 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
                 }
                 if (!ok) {
                     withContext(Dispatchers.IO) { player.finish(stop) }
-                    return@coroutineScope chunks.drop(played)
+                    val from = nextSentence(text, player.spokenChar() ?: offsets.getOrElse(played) { 0 }, offsets.getOrElse(played) { 0 })
+                    return@coroutineScope listOf(text.substring(from).trim()).filter { it.isNotEmpty() }
                 }
                 played++
             }
@@ -222,6 +232,12 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
             player.release()
         }
         if (stop.isCompleted) emptyList() else chunks.drop(played)
+    }
+
+    private fun nextSentence(text: String, spoken: Int, chunkStart: Int): Int {
+        if (spoken <= chunkStart) return chunkStart.coerceIn(0, text.length)
+        val end = (minOf(spoken, text.length) - 1 downTo chunkStart).firstOrNull { i -> text[i] in SENTENCE_ENDS && (i == text.lastIndex || text[i + 1].isWhitespace()) }
+        return if (end == null) chunkStart else end + 1
     }
 
     private class Mark(val start: Long, val textStart: Int, val textLength: Int, @Volatile var end: Long? = null)
@@ -592,6 +608,7 @@ class Speaker(private val context: Context, private val routes: AudioRoutes? = n
     }
 
     companion object {
+        private const val SENTENCE_ENDS = ".!?…"
         fun attributes(usage: Int): AudioAttributes = AudioAttributes.Builder()
             .setUsage(usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)

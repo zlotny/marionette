@@ -5,11 +5,13 @@ import android.app.KeyguardManager
 import android.os.Bundle
 import dev.marionette.MarionetteApp
 import dev.marionette.core.Logger
+import dev.marionette.core.SelfEvents
 
 class UnlockTrampolineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
+        SelfEvents.screenOn()
         setTurnScreenOn(true)
         val launcher = MarionetteApp.graph.launcher
         val keyguard = getSystemService(KeyguardManager::class.java)

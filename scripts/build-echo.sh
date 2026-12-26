@@ -1,9 +1,9 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 set -e
 cd "$(dirname "$0")/.."
 root=$PWD
 ndk=$(sed -n 's/^sdk.dir=//p' local.properties)/ndk/$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' app/build.gradle.kts)
-bin=$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin
+bin=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
 src=build/echo/webrtc-audio-processing
 mkdir -p build/echo
 [[ -d $src ]] || git clone -q https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing.git $src

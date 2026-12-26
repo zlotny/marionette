@@ -59,6 +59,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val quietEnd = intPreferencesKey("quiet_end")
         val notificationTalk = booleanPreferencesKey("notification_talk")
         val wakeOverlay = booleanPreferencesKey("wake_overlay")
+        val overlayStyle = stringPreferencesKey("overlay_style")
+        val overlayText = stringPreferencesKey("overlay_text")
         val wakeScreenOn = booleanPreferencesKey("wake_screen_on")
         val speakerEnd = booleanPreferencesKey("speaker_end")
         val sttEngine = stringPreferencesKey("stt_engine")
@@ -97,7 +99,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val modelInHeader = booleanPreferencesKey("model_in_header")
         val collapsedChatSections = stringSetPreferencesKey("collapsed_chat_sections")
         val notifyReplies = booleanPreferencesKey("notify_replies")
-        val speakUpdates = booleanPreferencesKey("speak_updates")
+        val speakAllUpdates = booleanPreferencesKey("speak_all_updates")
         val hapticTouch = booleanPreferencesKey("haptic_touch")
         val hapticMessages = booleanPreferencesKey("haptic_messages")
         val hapticVoice = booleanPreferencesKey("haptic_voice")
@@ -167,6 +169,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             quietEnd = p[Keys.quietEnd] ?: defaults.quietEnd,
             notificationTalk = p[Keys.notificationTalk] ?: defaults.notificationTalk,
             wakeOverlay = p[Keys.wakeOverlay] ?: defaults.wakeOverlay,
+            overlayStyle = p[Keys.overlayStyle]?.let { v -> OverlayStyle.entries.firstOrNull { it.name == v } } ?: defaults.overlayStyle,
+            overlayText = p[Keys.overlayText]?.let { v -> TextSize.entries.firstOrNull { it.name == v } } ?: defaults.overlayText,
             wakeScreenOn = p[Keys.wakeScreenOn] ?: defaults.wakeScreenOn,
             speakerEnd = p[Keys.speakerEnd] ?: defaults.speakerEnd,
             sttEngine = p[Keys.sttEngine]?.let { if (it == "OPENAI_CLOUD") SttEngine.CLOUD else runCatching { SttEngine.valueOf(it) }.getOrNull() } ?: defaults.sttEngine,
@@ -207,7 +211,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             modelInHeader = p[Keys.modelInHeader] ?: defaults.modelInHeader,
             collapsedChatSections = p[Keys.collapsedChatSections] ?: defaults.collapsedChatSections,
             notifyReplies = p[Keys.notifyReplies] ?: defaults.notifyReplies,
-            speakUpdates = p[Keys.speakUpdates] ?: defaults.speakUpdates,
+            speakAllUpdates = p[Keys.speakAllUpdates] ?: defaults.speakAllUpdates,
             hapticTouch = p[Keys.hapticTouch] ?: defaults.hapticTouch,
             hapticMessages = p[Keys.hapticMessages] ?: defaults.hapticMessages,
             hapticVoice = p[Keys.hapticVoice] ?: defaults.hapticVoice,
@@ -277,6 +281,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[Keys.quietEnd] = s.quietEnd
         p[Keys.notificationTalk] = s.notificationTalk
         p[Keys.wakeOverlay] = s.wakeOverlay
+        p[Keys.overlayStyle] = s.overlayStyle.name
+        p[Keys.overlayText] = s.overlayText.name
         p[Keys.wakeScreenOn] = s.wakeScreenOn
         p[Keys.speakerEnd] = s.speakerEnd
         p[Keys.sttEngine] = s.sttEngine.name
@@ -314,7 +320,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         p[Keys.modelInHeader] = s.modelInHeader
         p[Keys.collapsedChatSections] = s.collapsedChatSections
         p[Keys.notifyReplies] = s.notifyReplies
-        p[Keys.speakUpdates] = s.speakUpdates
+        p[Keys.speakAllUpdates] = s.speakAllUpdates
         p[Keys.hapticTouch] = s.hapticTouch
         p[Keys.hapticMessages] = s.hapticMessages
         p[Keys.hapticVoice] = s.hapticVoice

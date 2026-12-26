@@ -32,18 +32,22 @@ fun NotificationsScreen(onBack: () -> Unit) {
     val settings by MarionetteApp.graph.settings.settings.collectAsStateWithLifecycle()
     SettingsScaffold(title = stringResource(R.string.notifications_title), onBack = onBack) {
         item { SettingsNote(stringResource(R.string.notifications_note)) }
-        item {
-            SettingsGroup(stringResource(R.string.notifications_group_when)) {
-                if (settings.provider == Provider.OPENCLAW) item { i, n ->
+        if (settings.provider == Provider.OPENCLAW) item {
+            SettingsGroup(stringResource(R.string.notifications_group_background)) {
+                item { i, n ->
                     SwitchRow(
                         i, n,
-                        headline = stringResource(R.string.speak_updates),
-                        supporting = stringResource(R.string.speak_updates_body),
-                        checked = settings.speakUpdates,
+                        headline = stringResource(R.string.speak_all_updates),
+                        supporting = stringResource(R.string.speak_all_updates_body),
+                        checked = settings.speakAllUpdates,
                         leading = { SettingsIcon(Icons.Rounded.Campaign) },
-                        onCheckedChange = { on -> updateSettings { it.copy(speakUpdates = on) } },
+                        onCheckedChange = { on -> updateSettings { it.copy(speakAllUpdates = on) } },
                     )
                 }
+            }
+        }
+        item {
+            SettingsGroup(stringResource(R.string.notifications_group_when)) {
                 item { i, n ->
                     SwitchRow(
                         i, n,

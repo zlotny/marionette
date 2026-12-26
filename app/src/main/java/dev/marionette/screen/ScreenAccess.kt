@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.marionette.core.Logger
+import dev.marionette.core.SelfEvents
 
 data class ScreenNode(
     val id: Int,
@@ -173,18 +174,13 @@ class MarionetteAccessibilityService : AccessibilityService() {
                 instance?.let { service -> service.mainExecutor.execute { service.filterKeys(value != null) } }
             }
 
-        @Volatile
-        private var lockedAt = 0L
-
-        val lockedRecently: Boolean get() = lockedAt > 0 && SystemClock.elapsedRealtime() - lockedAt < LOCK_GRACE_MILLIS
+        val filtersKeys: Boolean get() = instance != null
 
         fun lockScreen(): Boolean {
-            lockedAt = SystemClock.elapsedRealtime()
+            SelfEvents.screenOff()
             val locked = instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
             Logger.i("Lock screen: $locked")
             return locked
         }
-
-        private const val LOCK_GRACE_MILLIS = 3_000L
     }
 }

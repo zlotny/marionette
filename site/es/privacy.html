@@ -10,20 +10,14 @@
 <link rel="alternate" hreflang="en" href="https://marionette.ndrs.es/privacy.html">
 <link rel="alternate" hreflang="es" href="https://marionette.ndrs.es/es/privacy.html">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
-<script>
-(() => {
-  let theme = null;
-  try { theme = localStorage.getItem("theme"); } catch (e) {}
-  if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  document.documentElement.dataset.theme = theme;
-})();
-</script>
-<link rel="stylesheet" href="../tokens.css">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=sentient@300,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
 <main class="doc">
-<a class="textlink back" href="./">Marionette</a>
+<a class="wordmark" href="./"><img src="../icon.svg" alt="">Marionette</a>
 <h1>Privacidad</h1>
 <p>Marionette no tiene servidores propios, ni cuentas, ni analíticas. Esta página lista todo lo que guarda la app y todo lo que envía.</p>
 
@@ -31,6 +25,7 @@
 <ul>
   <li>Tu frase de activación, sus grabaciones, tu lectura con voz normal y las activaciones que revisas.</li>
   <li>Tus chats, el historial de actividad y las acciones programadas.</li>
+  <li>Si activas Labs, grabaciones para encontrar fallos: hasta 24 horas de audio del micrófono, tus peticiones y los registros. No salen nunca del móvil.</li>
   <li>Tus claves de API y los datos de emparejamiento, cifrados con el almacén de claves de Android. La app no hace copias de seguridad de ellos.</li>
   <li>La detección de la frase de activación siempre funciona en el móvil. Nada sale del móvil hasta que hablas con Marionette.</li>
 </ul>
@@ -55,7 +50,7 @@
 <p>Los proveedores que elijas tratan tus datos según sus propias condiciones. Lee la política de privacidad de cada uno que conectes.</p>
 
 <h2>Contacto</h2>
-<p>Dudas o problemas: <a class="textlink" href="https://github.com/zlotny/marionette/issues">abre una incidencia en GitHub</a>.</p>
+<p>Dudas o problemas: <a href="https://github.com/zlotny/marionette/issues">abre una incidencia en GitHub</a>.</p>
 </main>
 </body>
 </html>

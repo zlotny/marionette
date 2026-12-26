@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.service.voice.VoiceInteractionSession
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -35,6 +37,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.marionette.MarionetteApp
 import dev.marionette.core.Logger
+import dev.marionette.core.SelfEvents
 import dev.marionette.launch.Launcher
 import dev.marionette.launch.UnlockTrampolineActivity
 import dev.marionette.screen.MarionetteAccessibilityService
@@ -47,6 +50,9 @@ import dev.marionette.voice.VoiceBus
 import dev.marionette.voice.VoiceService
 import dev.marionette.voice.idle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class AssistantSession(context: Context) : VoiceInteractionSession(context), LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
     private val registry = LifecycleRegistry(this)
@@ -75,11 +81,20 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
     override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
     override val viewModelStore = ViewModelStore()
 
+    @Suppress("DEPRECATION")
     override fun onCreate() {
         super.onCreate()
         savedState.performRestore(null)
         registry.currentState = Lifecycle.State.CREATED
-        window?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        window?.window?.apply {
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION or WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            navigationBarColor = Color.TRANSPARENT
+            statusBarColor = Color.TRANSPARENT
+            isNavigationBarContrastEnforced = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) attributes = attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+        }
     }
 
     override fun onCreateContentView(): View = ComposeView(context).apply {
@@ -99,6 +114,9 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
             }
         }
     }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        MarionetteAccessibilityService.keyFilter?.invoke(event) == true || super.onKeyDown(keyCode, event)
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
@@ -122,26 +140,33 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
         Logger.ux("overlay_show", if (followUp) "follow_up" else if (attach) "attach" else "assist")
         registry.currentState = Lifecycle.State.RESUMED
         shown = this
+        covering.value = true
         watchScreen(true)
         if (!attach) talk()
     }
 
     override fun onHide() {
         Logger.ux("overlay_hide")
-        if (shown === this) shown = null
+        release()
         val screenTurnedOff = screenWasOn && !power.isInteractive
         watchScreen(false)
-        if (screenTurnedOff && busy() && !MarionetteAccessibilityService.lockedRecently) cancelTurn()
+        if (screenTurnedOff && busy() && OverlayScreen.heldOn && !SelfEvents.ownScreenOff()) cancelTurn()
         if (registry.currentState.isAtLeast(Lifecycle.State.STARTED)) registry.currentState = Lifecycle.State.CREATED
         super.onHide()
     }
 
     override fun onDestroy() {
-        if (shown === this) shown = null
+        release()
         watchScreen(false)
         registry.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
         super.onDestroy()
+    }
+
+    private fun release() {
+        if (shown !== this) return
+        shown = null
+        covering.value = false
     }
 
     private fun watchScreen(on: Boolean) {
@@ -162,7 +187,7 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
     private fun onScreenOff() {
         val wasOn = screenWasOn
         screenWasOn = false
-        if (!wasOn || MarionetteAccessibilityService.lockedRecently) return
+        if (!wasOn || SelfEvents.ownScreenOff()) return
         Logger.i("Screen turned off while the overlay showed")
         if (busy() && OverlayScreen.heldOn) cancel() else hide()
     }
@@ -170,6 +195,7 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
     @Suppress("DEPRECATION")
     private fun turnScreenOn(on: Boolean) {
         val flag = WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+        if (on) SelfEvents.screenOn()
         window?.window?.apply { if (on) addFlags(flag) else clearFlags(flag) }
     }
 
@@ -194,7 +220,16 @@ class AssistantSession(context: Context) : VoiceInteractionSession(context), Lif
         @Volatile
         private var shown: AssistantSession? = null
 
+        private const val SHOW_WITHIN_MILLIS = 2_000L
+        private val covering = MutableStateFlow(false)
+        val covers: StateFlow<Boolean> = covering.asStateFlow()
+
         val isShown: Boolean get() = shown != null
+
+        fun expect() {
+            covering.value = true
+            Handler(Looper.getMainLooper()).postDelayed({ if (!isShown) covering.value = false }, SHOW_WITHIN_MILLIS)
+        }
 
         fun hideShown(): Boolean {
             val session = shown ?: return false

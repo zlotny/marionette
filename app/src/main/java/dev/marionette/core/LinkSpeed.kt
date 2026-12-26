@@ -2,42 +2,18 @@ package dev.marionette.core
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.SystemClock
 
 object LinkSpeed {
-    private const val WEIGHT = 0.5
-    private const val SLOW_KBPS = 400.0
-    private const val MIN_BYTES = 16_000
-    private const val MAX_AGE_MILLIS = 5 * 60_000L
+    private const val SLOW_UP_KBPS = 400
+    private const val SLOW_DOWN_KBPS = 400
 
-    @Volatile private var estimate: Double? = null
-    @Volatile private var recordedAt = 0L
+    fun slowUplink(context: Context): Boolean = bandwidth(context)?.first?.let { it in 1 until SLOW_UP_KBPS } == true
 
-    val uploadKbps: Double?
-        get() = estimate?.takeIf { SystemClock.elapsedRealtime() - recordedAt < MAX_AGE_MILLIS }
+    fun slowDownlink(context: Context): Boolean = bandwidth(context)?.second?.let { it in 1 until SLOW_DOWN_KBPS } == true
 
-    fun record(bytes: Int, millis: Long) {
-        if (bytes < MIN_BYTES || millis <= 0) return
-        val kbps = bytes * 8.0 / millis
-        estimate = uploadKbps?.let { it + WEIGHT * (kbps - it) } ?: kbps
-        recordedAt = SystemClock.elapsedRealtime()
-    }
-
-    fun reset() {
-        estimate = null
-    }
-
-    fun uploadMillis(bytes: Long): Long? = uploadKbps?.let { (bytes * 8 / it).toLong() }
-
-    fun measuredSlow(): Boolean = uploadKbps?.let { it < SLOW_KBPS } == true
-
-    fun slow(context: Context): Boolean {
-        uploadKbps?.let { if (it < SLOW_KBPS) return true }
-        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return true
-        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return true
-        val up = caps.linkUpstreamBandwidthKbps
-        return up in 1 until SLOW_KBPS.toInt()
+    private fun bandwidth(context: Context): Pair<Int, Int>? {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork) ?: return null
+        return caps.linkUpstreamBandwidthKbps to caps.linkDownstreamBandwidthKbps
     }
 }

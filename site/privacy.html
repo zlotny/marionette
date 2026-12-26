@@ -10,20 +10,14 @@
 <link rel="alternate" hreflang="en" href="https://marionette.ndrs.es/privacy.html">
 <link rel="alternate" hreflang="es" href="https://marionette.ndrs.es/es/privacy.html">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<script>
-(() => {
-  let theme = null;
-  try { theme = localStorage.getItem("theme"); } catch (e) {}
-  if (theme !== "light" && theme !== "dark") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  document.documentElement.dataset.theme = theme;
-})();
-</script>
-<link rel="stylesheet" href="tokens.css">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=sentient@300,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main class="doc">
-<a class="textlink back" href="./">Marionette</a>
+<a class="wordmark" href="./"><img src="icon.svg" alt="">Marionette</a>
 <h1>Privacy</h1>
 <p>Marionette has no servers of its own, no accounts and no analytics. This page lists everything the app keeps and everything it sends.</p>
 
@@ -31,6 +25,7 @@
 <ul>
   <li>Your wake phrase, its recordings, your normal-voice reading and the activations you review.</li>
   <li>Your chats, the activity history and the scheduled actions.</li>
+  <li>If you switch on Labs, recordings to find problems: up to 24 hours of microphone audio, your requests and the logs. They never leave the phone.</li>
   <li>Your API keys and pairing data, encrypted with the Android Keystore. The app makes no backups of them.</li>
   <li>Wake phrase detection always runs on the phone. Nothing leaves the phone until you speak to Marionette.</li>
 </ul>
@@ -55,7 +50,7 @@
 <p>The providers you choose process your data under their own terms. Read the privacy policy of each one you connect.</p>
 
 <h2>Contact</h2>
-<p>Questions or problems: <a class="textlink" href="https://github.com/zlotny/marionette/issues">open an issue on GitHub</a>.</p>
+<p>Questions or problems: <a href="https://github.com/zlotny/marionette/issues">open an issue on GitHub</a>.</p>
 </main>
 </body>
 </html>

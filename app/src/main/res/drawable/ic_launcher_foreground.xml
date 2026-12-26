@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.86" android:scaleY="0.86">
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:pathData="M32,38L40,61.0M54,38L54,52.0M76,38L68,61.0" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="6.5" android:strokeLineCap="round" android:pathData="M32,36L76,36M54,26L54,46" />
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5.0" android:strokeLineCap="round" android:pathData="M40,61.0L40,73.0M47,56.0L47,78.0M54,52.0L54,82.0M61,56.0L61,78.0M68,61.0L68,73.0" />
-    </group>
+    <path android:strokeWidth="2.74" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M32.26,33.84Q54,45.36 75.74,33.84M41.47,37.66L33.55,64.76A2.92,2.92 0 0,0 39.38,64.76L39.38,62.32A2.92,2.92 0 0,1 45.22,62.32L45.22,70.52A2.92,2.92 0 0,0 51.05,70.52L51.05,58A2.92,2.92 0 0,1 56.95,58L56.95,70.52A2.92,2.92 0 0,0 62.78,70.52L62.78,62.32A2.92,2.92 0 0,1 68.62,62.32L68.62,64.76A2.92,2.92 0 0,0 74.45,64.76L66.53,37.66">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="33.55"
+                android:startY="75.6"
+                android:endX="74.45"
+                android:endY="33.84">
+                <item android:offset="0" android:color="@color/icon_start" />
+                <item android:offset="0.55" android:color="@color/icon_mid" />
+                <item android:offset="1" android:color="@color/icon_end" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

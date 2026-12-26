@@ -207,10 +207,10 @@ class StopNavigationTool : Tool {
         else -> null
     }
 
-    override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject = when (MapsNavigation.exit()) {
+    override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject = when (Access.listener(ctx.context).let { MapsNavigation.exit() }) {
         MapsNavigation.Exit.STOPPED -> ToolResults.ok("status" to "stopped")
         MapsNavigation.Exit.NOT_NAVIGATING -> ToolResults.ok("status" to "not_navigating")
         MapsNavigation.Exit.NO_BUTTON -> ToolResults.error("no_exit_button", "Maps shows no exit button. Use open_app Maps and ui_act to tap exit.")
-        MapsNavigation.Exit.NO_ACCESS -> ToolResults.error("missing_permission", "Notification access is off. Ask the user to enable it in Marionette settings.")
+        MapsNavigation.Exit.NO_ACCESS -> Access.listenerMissing(ctx.context)
     }
 }

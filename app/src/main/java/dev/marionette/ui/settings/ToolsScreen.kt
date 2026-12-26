@@ -168,7 +168,7 @@ private fun ToolCard(
             },
             onClick = { toggle(!enabled) },
         )
-        AnimatedVisibility(enabled && !tool.textOnly, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+        AnimatedVisibility(enabled && !tool.textOnly && !tool.voiceOnly, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Row(Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, bottom = Space.s), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 Text(stringResource(R.string.tools_modes), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = Space.xs))
                 ModeChip(R.string.tools_in_voice, Icons.Rounded.Mic, inVoice) { on -> updateSettings { it.copy(voiceOffTools = if (on) it.voiceOffTools - tool.name else it.voiceOffTools + tool.name) } }

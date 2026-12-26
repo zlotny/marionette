@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 class PlaybackHold(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -39,7 +40,11 @@ class PlaybackHold(private val context: Context) {
     @Volatile private var actedAt = 0L
     @Volatile private var turn = false
     private val acting = AtomicInteger()
+    private val owners = AtomicLong()
+    @Volatile private var owner = 0L
     private var guard: Guard? = null
+
+    fun reserve(): Long = owners.incrementAndGet().also { owner = it }
 
     suspend fun hold() {
         turn = true
@@ -91,7 +96,8 @@ class PlaybackHold(private val context: Context) {
         }
     }
 
-    suspend fun release() {
+    suspend fun release(token: Long) {
+        if (token != owner) return
         turn = false
         if (privateOutput && !hasPrivateOutput()) paused = null
         val resume = paused

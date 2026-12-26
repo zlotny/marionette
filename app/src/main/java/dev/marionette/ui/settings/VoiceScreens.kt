@@ -172,7 +172,7 @@ fun RecognitionScreen(onBack: () -> Unit) {
                             headline = stringResource(R.string.voice_cloud_model),
                             leading = { SettingsIcon(Icons.Rounded.Memory) },
                             options = settings.sttCloud.models.map { it to it },
-                            selected = settings.sttModel.takeIf { it in settings.sttCloud.models } ?: settings.sttCloud.models.first(),
+                            selected = settings.effectiveSttModel,
                             onSelect = { model -> updateSettings { it.copy(sttModel = model) } },
                             describe = { model -> VoiceModelCatalog.stt(model)?.let { sttDetail(it) } },
                         )

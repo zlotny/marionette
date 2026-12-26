@@ -32,7 +32,7 @@ import java.time.ZoneId
 data class ScheduledCall(val tool: String, val arguments: JsonObject)
 
 @Serializable
-data class ScheduledAction(val id: Int, val at: Long, val label: String, val calls: List<ScheduledCall>)
+data class ScheduledAction(val id: Int, val at: Long, val label: String, val calls: List<ScheduledCall>, val target: Long? = null)
 
 object ScheduledActions {
     private const val FILE = "scheduled-actions.json"
@@ -56,13 +56,13 @@ object ScheduledActions {
     }
 
     @Synchronized
-    fun add(context: Context, at: Long, label: String, calls: List<ScheduledCall>): ScheduledAction {
+    fun add(context: Context, at: Long, label: String, calls: List<ScheduledCall>, target: Long? = null): ScheduledAction {
         val current = all(context)
         current.firstOrNull { it.at == at && it.calls == calls }?.let { return it }
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val id = maxOf(prefs.getInt(NEXT_ID, 1), (current.maxOfOrNull { it.id } ?: 0) + 1)
         prefs.edit().putInt(NEXT_ID, id + 1).apply()
-        val action = ScheduledAction(id, at, label, calls)
+        val action = ScheduledAction(id, at, label, calls, target)
         save(context, current + action)
         arm(context, action)
         return action
@@ -82,8 +82,12 @@ object ScheduledActions {
         all(context).forEach { action ->
             when {
                 action.at > now -> arm(context, action)
-                now - action.at <= OVERDUE_GRACE_MILLIS -> arm(context, action.copy(at = now + OVERDUE_DELAY_MILLIS))
-                else -> remove(context, action.id)
+                action.target?.let { it > now } == true -> arm(context, action.copy(at = now + OVERDUE_DELAY_MILLIS))
+                action.target == null && now - action.at <= OVERDUE_GRACE_MILLIS -> arm(context, action.copy(at = now + OVERDUE_DELAY_MILLIS))
+                else -> {
+                    remove(context, action.id)
+                    MarionetteApp.graph.notices.scheduledMissed(action.label)
+                }
             }
         }
     }
@@ -135,6 +139,7 @@ class ScheduledActionReceiver : BroadcastReceiver() {
                             ?: ToolResults.error("timeout", "${call.tool} took too long.")
                     }
                     Logger.i("Scheduled ${call.tool}: $result")
+                    if (result.isError()) graph.notices.scheduledFailed(action.label, call.tool)
                     graph.actionLog.append(ActionEntry(System.currentTimeMillis(), call.tool, call.arguments.toString(), result.toString(), !result.isError(), System.currentTimeMillis() - started))
                 }
             } finally {

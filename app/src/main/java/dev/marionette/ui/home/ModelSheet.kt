@@ -1,46 +1,63 @@
 package dev.marionette.ui.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,32 +67,40 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.marionette.R
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.marionette.R
+import dev.marionette.ui.components.AppSheet
 import dev.marionette.agent.Chat
 import dev.marionette.agent.ModelStats
 import dev.marionette.agent.StepStats
+import dev.marionette.llm.AgentModels
 import dev.marionette.llm.ModelPrice
 import dev.marionette.llm.ModelPrices
-import dev.marionette.ui.components.formatSeconds
-import dev.marionette.ui.components.formatUsd
 import dev.marionette.llm.Provider
 import dev.marionette.llm.Thinking
 import dev.marionette.settings.AppSettings
+import dev.marionette.ui.components.formatSeconds
+import dev.marionette.ui.components.formatStepUsd
+import dev.marionette.ui.components.formatUsd
 import dev.marionette.ui.settings.CommandBox
+import dev.marionette.ui.withTap
 
-private const val MAX_RESULTS = 80
+private val GUTTER = 16.dp
+private val MARK = 32.dp
 
 @Composable
 fun thinkingLabel(id: String): String = when (Thinking.of(id)) {
@@ -84,17 +109,30 @@ fun thinkingLabel(id: String): String = when (Thinking.of(id)) {
     Thinking.MEDIUM -> stringResource(R.string.thinking_medium)
     Thinking.HIGH -> stringResource(R.string.thinking_high)
     Thinking.MAX -> stringResource(R.string.thinking_max)
-    null -> stringResource(R.string.thinking_auto)
+    null -> if (id.isBlank()) stringResource(R.string.thinking_auto) else id.replaceFirstChar { it.uppercase() }
+}
+
+@Composable
+private fun thinkingSegment(id: String): String = when (Thinking.of(id)) {
+    Thinking.OFF -> stringResource(R.string.thinking_off_short)
+    Thinking.MAX -> stringResource(R.string.thinking_max_short)
+    null -> stringResource(R.string.thinking_auto_short)
+    else -> thinkingLabel(id)
 }
 
 fun modelLabel(ref: String): String = ref.substringAfterLast('/')
 
 @Composable
-fun modelSubtitle(settings: AppSettings, choice: ModelChoice): String? {
-    val model = choice.model.takeIf { it.isNotBlank() }?.let(::modelLabel)
-    val thinking = choice.thinking.takeIf { Thinking.of(it) in Thinking.levels(settings.provider) }?.let { thinkingLabel(it) }
-    return listOfNotNull(model, thinking).joinToString(" · ").ifBlank { null }
+fun modelSubtitle(settings: AppSettings, choice: ModelChoice, agent: AgentModels): String? {
+    val ref = agent.resolve(choice.model)
+    val model = ref.takeIf { it.isNotBlank() }?.let { AgentModels.shortName(agent.model(it)?.name ?: modelLabel(it)) }
+    val thinking = choice.thinking.takeIf { Thinking.of(it) in Thinking.levels(settings.provider) } ?: agent.thinkingFor(choice.model)
+    return listOfNotNull(model, thinking.takeIf { it.isNotBlank() }?.let { thinkingLabel(it) }).joinToString(" · ").ifBlank { null }
 }
+
+private class StepUsage(val seconds: Double?, val usd: Double?)
+
+private class ModelLine(val ref: String, val title: String, val note: String?, val selected: Boolean, val usage: StepUsage, val onClick: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,162 +141,94 @@ fun ModelSheet(picker: ModelPicker, settings: AppSettings, chat: Chat, onOpenBac
     val prices by picker.prices.collectAsStateWithLifecycle()
     val stats by picker.stats.collectAsStateWithLifecycle()
     val sync by picker.sync.collectAsStateWithLifecycle()
+    val known by picker.agentModels.collectAsStateWithLifecycle()
+    val agent = picker.agentModels(settings, known)
     val choice = picker.choice(settings, chat)
-    var asDefault by rememberSaveable { mutableStateOf(false) }
     var browsing by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(settings.provider, settings.baseUrl, settings.liveProgress) { picker.load() }
 
     val options = (models as? ModelList.Loaded)?.options.orEmpty()
     val byRef = remember(options) { options.associateBy { it.ref } }
-    val agent = settings.provider == Provider.OPENCLAW
-    val paired = !agent || settings.liveProgress
+    val paired = settings.provider != Provider.OPENCLAW || settings.liveProgress
+    val agentRef = agent.default?.model
+    val current = agent.resolve(choice.model)
     val quick = buildList {
-        if (agent) add("") else add(settings.model)
-        if (choice.model.isNotBlank()) add(choice.model)
-        if (agent && settings.agentModel.isNotBlank()) add(settings.agentModel)
+        add(agent.resolve(if (settings.provider.isAgent) "" else settings.model))
+        add(current)
+        if (settings.provider.isAgent && settings.agentModel.isNotBlank()) add(settings.agentModel)
         addAll(picker.recents(settings))
     }.distinct()
-    val selected = byRef[choice.model]
-    val levels = Thinking.levels(settings.provider).filter { level -> selected == null || level in selected.thinking }
-    val thinkingId = Thinking.of(choice.thinking)?.id.orEmpty()
-    val usage = rememberStepUsage(stats, prices, settings.provider, thinkingId)
-    val measuredLevels = ModelStats.forModel(stats, settings.provider.name, choice.model)
-    val filtered = remember(options, query) {
-        val words = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-        options.filter { option -> words.all { option.ref.contains(it, true) || option.label.contains(it, true) } }.take(MAX_RESULTS)
-    }
+    val first = remember(agentRef) { quick }
+    val levels = Thinking.levels(settings.provider).filter { level -> byRef[current]?.let { level in it.thinking } ?: true }
+    val defaultThinking = agent.thinkingFor(choice.model)
+    val thinking = Thinking.of(choice.thinking)?.id ?: defaultThinking
+    val usage = stepUsage(stats, prices, settings.provider, thinking)
+    val agentTag = stringResource(R.string.model_agent_tag)
+    val agentTitle = stringResource(R.string.model_agent_default)
+    fun line(ref: String, title: String, note: String? = null, then: () -> Unit = {}) = ModelLine(
+        ref = ref,
+        title = title,
+        note = agentTag.takeIf { ref == agentRef } ?: note,
+        selected = ref == current,
+        usage = usage(ref),
+        onClick = {
+            picker.selectModel(if (ref == agentRef) "" else ref)
+            then()
+        },
+    )
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.model_sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                    Text(stringResource(R.string.model_latency_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (paired) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 56.dp).toggleable(asDefault, role = Role.Switch) { asDefault = it }.padding(vertical = 8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.model_sheet_new_chats), style = MaterialTheme.typography.bodyLarge)
-                            AnimatedContent(asDefault, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "newChats") { on ->
-                            Text(
-                                stringResource(if (on) R.string.model_sheet_new_chats_on else R.string.model_sheet_new_chats_off),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            }
-                        }
-                        Switch(checked = asDefault, onCheckedChange = null)
+    AppSheet(onDismiss, typing = browsing) {
+        BackHandler(browsing) { browsing = false }
+        AnimatedContent(browsing && paired, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "modelPage") { all ->
+            if (all) {
+                AllModels(models, onBack = { browsing = false }, onRetry = picker::load, line = { option, note -> line(option.ref, option.label, note) { browsing = false } })
+                return@AnimatedContent
+            }
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = GUTTER).padding(bottom = 16.dp)) {
+                Header(paired)
+                if (!paired) {
+                    Notice(stringResource(R.string.model_pair_needed))
+                    OutlinedButton(onClick = withTap(action = onOpenBackend), modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.model_pair_open)) }
+                    return@Column
+                }
+                ColumnTitles(null)
+                Column(Modifier.clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    (first + quick).distinct().forEach { ref ->
+                        ModelRow(line(ref, if (ref.isBlank()) agentTitle else byRef[ref]?.label ?: agent.model(ref)?.name ?: modelLabel(ref)))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = withTap { browsing = true }).heightIn(min = 52.dp).padding(start = MARK + 12.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.model_all), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
                     }
                 }
-            }
-            if (!paired) {
-                item {
-                    Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Notice(stringResource(R.string.model_pair_needed))
-                        OutlinedButton(onClick = onOpenBackend, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.model_pair_open)) }
-                    }
-                }
-                return@LazyColumn
-            }
-            item { SectionTitle(stringResource(R.string.model_section)) }
-            items(quick, key = { "quick-$it" }, contentType = { "model" }) { ref ->
-                ModelRow(
-                    modifier = Modifier.animateItem(),
-                    title = if (ref.isBlank()) stringResource(R.string.model_agent_default) else byRef[ref]?.label ?: modelLabel(ref),
-                    subtitle = if (ref.isBlank()) stringResource(R.string.model_agent_default_body) else ref,
-                    detail = usage(ref),
-                    selected = ref == choice.model,
-                    onClick = { picker.selectModel(ref, asDefault) },
+                Text(stringResource(R.string.thinking_section), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 8.dp, top = 20.dp, bottom = 8.dp).semantics { heading() })
+                ThinkingPicker(levels, thinking, defaultThinking) { picker.selectThinking(if (it == defaultThinking) "" else it) }
+                Text(
+                    listOfNotNull(
+                        defaultThinking.takeIf { it.isNotBlank() }?.let { stringResource(R.string.thinking_agent_default, thinkingLabel(it)) },
+                        stringResource(R.string.thinking_body),
+                    ).joinToString(" "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp),
                 )
-            }
-            item {
-                val expandedLabel = stringResource(R.string.state_expanded)
-                val collapsedLabel = stringResource(R.string.state_collapsed)
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { browsing = !browsing }
-                        .semantics { stateDescription = if (browsing) expandedLabel else collapsedLabel }
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                SyncStatus(sync, picker::applyThinking)
+                AnimatedVisibility(
+                    choice.onlyHere,
+                    enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
                 ) {
-                    Text(stringResource(R.string.model_all), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                    val turn by animateFloatAsState(if (browsing) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "browse")
-                    Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-            if (browsing) {
-                item(key = "search") {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                        placeholder = { Text(stringResource(R.string.model_search)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(28.dp),
-                        modifier = Modifier.animateItem().fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
-                    )
-                }
-                when (val list = models) {
-                    ModelList.Loading, ModelList.Idle -> item(key = "loading") {
-                        Column(Modifier.animateItem().padding(24.dp)) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Spacer(Modifier.size(8.dp))
-                            Text(stringResource(R.string.model_loading), style = MaterialTheme.typography.bodySmall)
+                    Column {
+                        HorizontalDivider(Modifier.padding(top = 16.dp, bottom = 8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.model_only_here), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                            TextButton(onClick = withTap { picker.reset() }) { Text(stringResource(R.string.model_reset)) }
+                            FilledTonalButton(onClick = withTap { picker.useInNewChats() }) { Text(stringResource(R.string.model_use_new)) }
                         }
-                    }
-                    is ModelList.Failed -> item(key = "failed") {
-                        Column(Modifier.animateItem().padding(horizontal = 24.dp, vertical = 8.dp)) {
-                            Notice(stringResource(R.string.model_load_failed) + "\n" + list.message)
-                            TextButton(onClick = picker::load) { Text(stringResource(R.string.thinking_check_again)) }
-                        }
-                    }
-                    else -> {
-                        if (filtered.isEmpty()) item(key = "none") { Text(stringResource(R.string.model_none_found), Modifier.animateItem().padding(24.dp), style = MaterialTheme.typography.bodyMedium) }
-                        items(filtered, key = { "all-${it.ref}" }, contentType = { "model" }) { option ->
-                            ModelRow(option.label, option.ref, usage(option.ref), option.ref == choice.model, Modifier.animateItem()) {
-                                picker.selectModel(option.ref, asDefault)
-                                browsing = false
-                                query = ""
-                            }
-                        }
-                    }
-                }
-            }
-            item { HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
-            item {
-                Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.thinking_section), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.thinking_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf("") + levels.map { it.id }).forEach { id ->
-                            FilterChip(
-                                selected = Thinking.of(choice.thinking)?.id.orEmpty() == id,
-                                onClick = { picker.selectThinking(id, asDefault) },
-                                label = { Text(thinkingLabel(id)) },
-                            )
-                        }
-                    }
-                    val measured = (listOf("") + levels.map { it.id }).mapNotNull { id ->
-                        measuredLevels[id]?.let { thinkingLabel(id) + " " + stringResource(R.string.voice_seconds, formatSeconds(it.millis / 1000)) }
-                    }
-                    if (measured.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.thinking_measured, measured.joinToString(" · ")),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    AnimatedContent(sync, contentKey = { it::class }, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "sync") { state ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when (state) {
-                        ThinkingSync.Applying -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        is ThinkingSync.NeedsApproval -> {
-                            Notice(stringResource(R.string.thinking_approval_body))
-                            CommandBox("openclaw devices approve ${state.requestId}")
-                            TextButton(onClick = picker::applyThinking) { Text(stringResource(R.string.thinking_check_again)) }
-                        }
-                        is ThinkingSync.Failed -> Notice(stringResource(R.string.thinking_failed) + "\n" + state.message)
-                        ThinkingSync.Idle -> Unit
-                    }
-                    }
                     }
                 }
             }
@@ -267,8 +237,169 @@ fun ModelSheet(picker: ModelPicker, settings: AppSettings, chat: Chat, onOpenBac
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 4.dp))
+private fun Header(about: Boolean) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.heightIn(min = 48.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.model_section), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+        if (about) IconButton(onClick = withTap { open = !open }) { Icon(Icons.Rounded.Info, stringResource(R.string.model_about), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    AnimatedVisibility(open) {
+        Text(stringResource(R.string.model_latency_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp))
+    }
+}
+
+@Composable
+private fun AllModels(models: ModelList, onBack: () -> Unit, onRetry: () -> Unit, line: (ModelOption, String?) -> ModelLine) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val options = (models as? ModelList.Loaded)?.options.orEmpty()
+    val groups = remember(options, query) {
+        val words = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        options.filter { option -> words.all { option.ref.contains(it, true) || option.label.contains(it, true) } }.groupBy { it.ref.substringBefore('/', "") }
+    }
+    val repeated = remember(options) { options.groupingBy { it.label }.eachCount().filterValues { it > 1 }.keys }
+    Column(Modifier.fillMaxWidth().fillMaxHeight().imePadding().padding(horizontal = GUTTER)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = withTap(action = onBack)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.model_back)) }
+            Text(stringResource(R.string.model_all), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp).semantics { heading() })
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            placeholder = { Text(stringResource(R.string.model_search)) },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        )
+        when (models) {
+            ModelList.Loading, ModelList.Idle -> Column(Modifier.padding(8.dp)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Spacer(Modifier.size(8.dp))
+                Text(stringResource(R.string.model_loading), style = MaterialTheme.typography.bodySmall)
+            }
+            is ModelList.Failed -> {
+                Notice(stringResource(R.string.model_load_failed) + "\n" + models.message)
+                TextButton(onClick = withTap(action = onRetry)) { Text(stringResource(R.string.thinking_check_again)) }
+            }
+            else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+                if (groups.isEmpty()) item(key = "none") { Text(stringResource(R.string.model_none_found), Modifier.padding(8.dp), style = MaterialTheme.typography.bodyMedium) }
+                groups.forEach { (group, items) ->
+                    item(key = "group-$group", contentType = "group") { ColumnTitles(groupName(group)) }
+                    itemsIndexed(items, key = { _, it -> it.ref }, contentType = { _, _ -> "model" }) { index, option ->
+                        val shape = groupShape(index == 0, index == items.lastIndex)
+                        Column(Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                            ModelRow(line(option, option.ref.takeIf { option.label in repeated }))
+                            if (index < items.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerLow)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun groupName(prefix: String): String = when (prefix) {
+    "openrouter" -> "OpenRouter"
+    "openai" -> "OpenAI"
+    else -> prefix.replaceFirstChar { it.uppercase() }
+}
+
+private fun groupShape(first: Boolean, last: Boolean): Shape {
+    val top = if (first) 16.dp else 0.dp
+    val bottom = if (last) 16.dp else 0.dp
+    return RoundedCornerShape(top, top, bottom, bottom)
+}
+
+@Composable
+private fun columnWidth(): Dp = with(LocalDensity.current) { 58.sp.toDp() }
+
+@Composable
+private fun ColumnTitles(group: String?) {
+    val width = columnWidth()
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = if (group == null) 4.dp else 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(group.orEmpty(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).then(if (group == null) Modifier.clearAndSetSemantics { } else Modifier.semantics { heading() }))
+        listOf(R.string.model_seconds_column, R.string.model_cost_column).forEach {
+            Text(stringResource(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(width).clearAndSetSemantics { })
+        }
+    }
+}
+
+@Composable
+private fun ModelRow(line: ModelLine) {
+    val colors = MaterialTheme.colorScheme
+    val width = columnWidth()
+    val content = if (line.selected) colors.onSecondaryContainer else colors.onSurface
+    val muted = if (line.selected) colors.onSecondaryContainer else colors.onSurfaceVariant
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(if (line.selected) colors.secondaryContainer else colors.surfaceContainerHigh)
+            .selectable(line.selected, role = Role.RadioButton, onClick = withTap(action = line.onClick))
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(MARK)) {
+            androidx.compose.animation.AnimatedVisibility(line.selected, enter = scaleIn(initialScale = 0.4f) + fadeIn(), exit = scaleOut(targetScale = 0.4f) + fadeOut()) {
+                Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = content)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(line.title, style = MaterialTheme.typography.bodyLarge, color = content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            line.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        val time = line.usage.seconds?.let(::formatSeconds)
+        val cost = line.usage.usd
+        val timeSpoken = time?.let { stringResource(R.string.model_time_step, it) }.orEmpty()
+        val costSpoken = cost?.let { stringResource(R.string.model_cost_step, formatUsd(it)) }.orEmpty()
+        Text(time.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = muted, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(width).semantics { contentDescription = timeSpoken })
+        Text(cost?.let(::formatStepUsd).orEmpty(), style = MaterialTheme.typography.bodyMedium, color = muted, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(width).semantics { contentDescription = costSpoken })
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThinkingPicker(levels: List<Thinking>, selected: String, default: String, onSelect: (String) -> Unit) {
+    val ids = levels.map { it.id }.let { if (default in it) it else listOf(default) + it }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        ids.forEachIndexed { index, id ->
+            val label = thinkingLabel(id)
+            SegmentedButton(
+                selected = id == selected,
+                onClick = withTap { onSelect(id) },
+                shape = SegmentedButtonDefaults.itemShape(index, ids.size),
+                contentPadding = PaddingValues(horizontal = 4.dp),
+                icon = {},
+                label = {
+                    Text(
+                        thinkingSegment(id),
+                        maxLines = 1,
+                        softWrap = false,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
+                        modifier = Modifier.semantics { contentDescription = label },
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncStatus(sync: ThinkingSync, onRetry: () -> Unit) {
+    AnimatedContent(sync, contentKey = { it::class }, transitionSpec = { fadeIn() togetherWith fadeOut() using SizeTransform(clip = false) }, label = "sync") { state ->
+        Column(Modifier.padding(top = if (state == ThinkingSync.Idle) 0.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (state) {
+                ThinkingSync.Applying -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                is ThinkingSync.NeedsApproval -> {
+                    Notice(stringResource(R.string.thinking_approval_body))
+                    CommandBox("openclaw devices approve ${state.requestId}")
+                    TextButton(onClick = withTap(action = onRetry)) { Text(stringResource(R.string.thinking_check_again)) }
+                }
+                is ThinkingSync.Failed -> Notice(stringResource(R.string.thinking_failed) + "\n" + state.message)
+                ThinkingSync.Idle -> Unit
+            }
+        }
+    }
 }
 
 @Composable
@@ -279,44 +410,22 @@ private fun Notice(text: String) {
 }
 
 @Composable
-private fun ModelRow(title: String, subtitle: String, detail: String?, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected, role = Role.RadioButton, onClick = onClick).padding(horizontal = 24.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != title) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
-        }
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            androidx.compose.animation.AnimatedVisibility(selected, enter = scaleIn(initialScale = 0.4f) + fadeIn(), exit = scaleOut(targetScale = 0.4f) + fadeOut()) {
-                Icon(Icons.Rounded.Check, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberStepUsage(stats: Map<String, StepStats>, prices: Map<String, ModelPrice>, provider: Provider, thinking: String): @Composable (String) -> String? {
+private fun stepUsage(stats: Map<String, StepStats>, prices: Map<String, ModelPrice>, provider: Provider, thinking: String): (String) -> StepUsage {
     val fallback = remember(stats, provider) {
         val measured = ModelStats.merge(ModelStats.forProvider(stats, provider.name))
         val defaultInput = if (provider.isAgent) AGENT_INPUT_TOKENS else PLAIN_INPUT_TOKENS
         (measured?.inputTokens?.takeUnless { provider.isAgent } ?: defaultInput) to (measured?.outputTokens ?: DEFAULT_OUTPUT_TOKENS)
     }
-    return { ref ->
-        val perLevel = ModelStats.forModel(stats, provider.name, ref)
-        val merged = ModelStats.merge(perLevel.values)
-        val timing = perLevel[thinking] ?: merged
-        val price = ref.takeIf { it.isNotBlank() }?.let { ModelPrices.find(prices, it, provider) }
-        val input = merged?.inputTokens?.takeUnless { provider.isAgent } ?: fallback.first
-        val cost = price?.request(input.toInt(), (merged?.outputTokens ?: fallback.second).toInt())
-        listOfNotNull(
-            cost?.let { stringResource(R.string.model_cost_step, formatUsd(it)) },
-            timing?.let { stringResource(R.string.model_time_step, formatSeconds(it.millis / 1000)) },
-        ).joinToString(" · ").ifBlank { null }
+    return remember(stats, prices, provider, thinking) {
+        { ref ->
+            val perLevel = ModelStats.forModel(stats, provider.name, ref)
+            val merged = ModelStats.merge(perLevel.values)
+            val input = merged?.inputTokens?.takeUnless { provider.isAgent } ?: fallback.first
+            StepUsage(
+                seconds = (perLevel[thinking] ?: merged)?.let { it.millis / 1000 },
+                usd = ref.takeIf { it.isNotBlank() }?.let { ModelPrices.find(prices, it, provider) }?.request(input.toInt(), (merged?.outputTokens ?: fallback.second).toInt()),
+            )
+        }
     }
 }
 

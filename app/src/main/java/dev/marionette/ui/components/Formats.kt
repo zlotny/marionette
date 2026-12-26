@@ -13,4 +13,6 @@ fun formatUsd(value: Double): String {
     }.format(rounded)
 }
 
+fun formatStepUsd(value: Double): String = if (value >= 0.01) "%.2f".format(value) else formatUsd(value)
+
 fun formatSeconds(seconds: Double): String = "%.1f".format(seconds)

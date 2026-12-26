@@ -32,6 +32,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import dev.marionette.MarionetteApp
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -405,7 +407,7 @@ class SendSmsTool : Tool {
     override fun confirmationPrompt(args: JsonObject, res: Resources): String =
         res.getString(R.string.confirm_sms, args.string("text").orEmpty(), summary(args))
 
-    override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
+    override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone("queued")
 
     override fun spoken(args: JsonObject, result: JsonObject, res: Resources): String? =
         result.string("to")?.takeIf { result.string("status") == "sent" }?.let { res.getString(R.string.spoken_sent, it) }
@@ -426,6 +428,7 @@ class SendSmsTool : Tool {
             }
         }
         ContextCompat.registerReceiver(ctx.context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        var waitLater = false
         try {
             val sent = ArrayList(parts.indices.map {
                 PendingIntent.getBroadcast(ctx.context, it, Intent(action).setPackage(ctx.context.packageName), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
@@ -433,12 +436,25 @@ class SendSmsTool : Tool {
             sms.sendMultipartTextMessage(number, null, parts, sent, null)
             val code = withContext(NonCancellable) { withTimeoutOrNull(SENT_WAIT_MILLIS) { outcome.await() } }
             return when (code) {
-                null -> ToolResults.ok("status" to "queued", "to" to args.string("name"), "number" to number)
+                null -> {
+                    waitLater = true
+                    val app = ctx.context.applicationContext
+                    val to = args.string("name") ?: number
+                    MarionetteApp.graph.scope.launch {
+                        try {
+                            val late = withTimeoutOrNull(LATE_WAIT_MILLIS) { outcome.await() }
+                            if (late != Activity.RESULT_OK) MarionetteApp.graph.notices.smsFailed(to)
+                        } finally {
+                            runCatching { app.unregisterReceiver(receiver) }
+                        }
+                    }
+                    ToolResults.ok("status" to "queued", "to" to args.string("name"), "number" to number, "note" to "Not sent yet: the phone is still trying (weak signal). Tell the user it is not sent yet; a notification follows if it fails.")
+                }
                 Activity.RESULT_OK -> ToolResults.ok("status" to "sent", "to" to args.string("name"), "number" to number)
                 else -> ToolResults.error("sms_failed", "The phone could not send the SMS (code $code). No signal or no SMS plan.")
             }
         } finally {
-            runCatching { ctx.context.unregisterReceiver(receiver) }
+            if (!waitLater) runCatching { ctx.context.unregisterReceiver(receiver) }
         }
     }
 
@@ -447,6 +463,7 @@ class SendSmsTool : Tool {
 
     private companion object {
         const val SENT_WAIT_MILLIS = 8_000L
+        const val LATE_WAIT_MILLIS = 10 * 60_000L
     }
 }
 

@@ -71,6 +71,10 @@ class DeviceSnapshotProvider(
         if (ContextField.LOCATION in fields) placeName(location, language.ifBlank { Locale.getDefault().toLanguageTag() })
     }
 
+    @SuppressLint("MissingPermission")
+    suspend fun knownPlace(): Location? = cachedLocation
+        ?: if (hasLocationPermission()) withTimeoutOrNull(SNAPSHOT_LOCATION_MILLIS) { runCatching { fused.lastLocation.awaitOrNull() }.getOrNull() } else null
+
     suspend fun location(): Location? = locating.withLock { freshLocation() }
 
     @SuppressLint("MissingPermission")
@@ -99,11 +103,9 @@ class DeviceSnapshotProvider(
         return location
     }
 
-    @SuppressLint("MissingPermission")
     private suspend fun quickLocation(): Location? {
         val pending = background.async { location() }
-        val known = cachedLocation ?: if (hasLocationPermission()) withTimeoutOrNull(SNAPSHOT_LOCATION_MILLIS) { runCatching { fused.lastLocation.awaitOrNull() }.getOrNull() } else null
-        known?.let { return it }
+        knownPlace()?.let { return it }
         return withTimeoutOrNull(SNAPSHOT_LOCATION_MILLIS) { pending.await() }
     }
 
@@ -166,11 +168,10 @@ class DeviceSnapshotProvider(
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
             else -> "other"
         }
-        val internet = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "internet ok" else "no internet"
-        val speed = LinkSpeed.uploadKbps?.let { ", measured upload ${it.roundToInt()} kbit/s" }.orEmpty()
-        val slow = if (LinkSpeed.slow(context)) ", slow link" else ""
+        val internet = if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) "internet ok" else "internet not confirmed by Android"
+        val slow = if (LinkSpeed.slowUplink(context)) ", slow link (Android estimate)" else ""
         val vpn = if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) ", VPN on" else ", VPN off"
-        return "$kind, $internet$vpn$speed$slow"
+        return "$kind, $internet$vpn$slow"
     }
 
     fun audioOutput(): String {

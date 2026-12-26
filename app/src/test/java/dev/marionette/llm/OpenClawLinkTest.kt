@@ -162,4 +162,59 @@ class OpenClawLinkTest {
         assertEquals("Terminó.", replies[0].text)
         assertEquals(3L, replies[0].at)
     }
+
+    @Test
+    fun yieldNoticeReadsTheAcknowledgmentOfTheRun() {
+        val frame = parseObject(
+            """{"type":"res","ok":true,"payload":{"messages":[
+            {"role":"assistant","content":[{"type":"toolCall","name":"sessions_yield","arguments":{"acknowledgment":"Antiguo"}}],"__openclaw":{"runId":"chatcmpl_1"}},
+            {"role":"assistant","content":[{"type":"toolCall","name":"sessions_spawn","arguments":{"task":"x"}}],"__openclaw":{"runId":"chatcmpl_2"}},
+            {"role":"assistant","content":[{"type":"toolCall","name":"sessions_yield","arguments":{"acknowledgment":"Lo dejo en marcha."}}],"__openclaw":{"runId":"chatcmpl_2"}}]}}""",
+        )
+        assertEquals("Lo dejo en marcha.", OpenClawLink.yieldNotice(frame, "chatcmpl_2"))
+        assertNull(OpenClawLink.yieldNotice(frame, "chatcmpl_3"))
+    }
+
+    @Test
+    fun toolEventsCarryArgumentsAndResult() {
+        fun frame(session: String, data: String) = parseObject("""{"type":"event","event":"session.tool","payload":{"sessionKey":"$session","stream":"tool","data":$data}}""")
+        val key = OpenClawLink.sessionKey("u")
+        val start = OpenClawLink.event(frame("agent:main:$key", """{"phase":"start","name":"exec","toolCallId":"c1","args":{"command":"df -h"}}"""), key) as LinkEvent.ToolData
+        assertEquals("df -h", start.args?.string("command"))
+        assertNull(start.result)
+        val end = OpenClawLink.event(frame("agent:main:$key", """{"phase":"result","name":"exec","toolCallId":"c1","result":{"content":[{"type":"text","text":"78%"}]}}"""), key) as LinkEvent.ToolData
+        assertEquals("78%", end.result)
+        assertNull(OpenClawLink.event(frame("agent:main:other", """{"phase":"start","toolCallId":"c1","args":{"command":"x"}}"""), key))
+    }
+
+    @Test
+    fun finishedCommandsCarryTheirExitCode() {
+        fun code(data: String) = (OpenClawLink.event(parseObject("""{"type":"event","event":"session.tool","payload":{"stream":"tool","data":$data}}""")) as LinkEvent.ToolData).exitCode
+        fun result(details: String, error: Boolean = false) = """{"phase":"result","name":"exec","toolCallId":"c1","isError":$error,"result":{"content":[{"type":"text","text":"x"}],"details":$details}}"""
+        assertEquals(1, code(result("""{"status":"completed","exitCode":1}""")))
+        assertNull(code(result("""{"status":"completed","exitCode":0}""")))
+        assertNull(code(result("""{"status":"failed","exitCode":127}""")))
+        assertNull(code(result("""{"status":"completed","exitCode":1}""", error = true)))
+    }
+
+    @Test
+    fun agentListGivesTheDefaultModel() {
+        val frame = parseObject("""{"ok":true,"payload":{"defaultId":"main","agents":[
+            {"id":"main","model":{"primary":"anthropic/claude-opus-5-6"},"thinkingDefault":"high"},{"id":"other","model":{"primary":"openai/gpt"}},{"id":"bare"}]}}""")
+        assertEquals(AgentDefault("anthropic/claude-opus-5-6", "high"), OpenClawLink.agentDefault(frame, null))
+        assertEquals(AgentDefault("openai/gpt"), OpenClawLink.agentDefault(frame, "other"))
+        assertNull(OpenClawLink.agentDefault(frame, "bare"))
+    }
+
+    @Test
+    fun agentModelsResolveTheDefault() {
+        val models = AgentModels("s", AgentDefault("a/one", "high"), listOf(GatewayModel("a/one", "One", emptyList(), "low"), GatewayModel("a/two", "Two", emptyList(), "medium")))
+        assertEquals("a/one", models.resolve(""))
+        assertEquals("high", models.thinkingFor(""))
+        assertEquals("high", models.thinkingFor("a/one"))
+        assertEquals("medium", models.thinkingFor("a/two"))
+        assertEquals("", AgentModels().thinkingFor(""))
+        assertEquals("Opus 5.6", AgentModels.shortName("Claude Opus 5.6"))
+        assertEquals("Opus Latest", AgentModels.shortName("Anthropic: Claude Opus Latest"))
+    }
 }

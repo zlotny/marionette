@@ -7,7 +7,10 @@ import dev.marionette.agent.ModelStats
 import dev.marionette.agent.StepStats
 import dev.marionette.llm.ModelPrice
 import dev.marionette.llm.ModelPrices
+import dev.marionette.llm.AgentCatalog
+import dev.marionette.llm.AgentModels
 import dev.marionette.llm.BackendFactory
+import dev.marionette.llm.GatewayModel
 import dev.marionette.llm.DeviceIdentity
 import dev.marionette.llm.LinkResult
 import dev.marionette.llm.OpenClawGateway
@@ -40,7 +43,7 @@ sealed interface ThinkingSync {
     data class Failed(val message: String) : ThinkingSync
 }
 
-data class ModelChoice(val model: String, val thinking: String, val chatModel: String?, val chatThinking: String?)
+data class ModelChoice(val model: String, val thinking: String, val onlyHere: Boolean)
 
 class ModelPicker(
     private val settings: SettingsStore,
@@ -48,10 +51,12 @@ class ModelPicker(
     private val scope: CoroutineScope,
     private val modelPrices: ModelPrices,
     modelStats: ModelStats,
+    private val catalog: AgentCatalog,
 ) {
     private val _prices = MutableStateFlow<Map<String, ModelPrice>>(emptyMap())
     val prices: StateFlow<Map<String, ModelPrice>> = _prices.asStateFlow()
     val stats: StateFlow<Map<String, StepStats>> = modelStats.stats
+    val agentModels: StateFlow<AgentModels> = catalog.state
 
     private val _models = MutableStateFlow<ModelList>(ModelList.Idle)
     val models: StateFlow<ModelList> = _models.asStateFlow()
@@ -72,7 +77,8 @@ class ModelPicker(
             return
         }
         loading?.cancel()
-        _models.value = ModelList.Loading
+        val cached = catalog.of(s).models
+        _models.value = if (cached.isEmpty()) ModelList.Loading else ModelList.Loaded(cached.map(::option))
         loading = scope.launch {
             _models.value = runCatching { options(s) }
                 .fold({ loadedFor = key; ModelList.Loaded(it) }, { ModelList.Failed(it.message ?: it.javaClass.simpleName) })
@@ -80,36 +86,41 @@ class ModelPicker(
     }
 
     private suspend fun options(s: AppSettings): List<ModelOption> = if (s.provider == Provider.OPENCLAW) {
-        val identity = DeviceIdentity.parse(s.gatewayDeviceKey) ?: error("not paired")
-        OpenClawLink.listModels(s.baseUrl, identity, s.gatewayDeviceToken).map { ModelOption(it.ref, it.name, it.thinking) }
+        catalog.refresh(s, models = true)
+        catalog.of(s).models.map(::option)
     } else {
-        BackendFactory.create(s.backend).listModels().map { ModelOption(it, it, Thinking.levels(s.provider)) }
+        BackendFactory.create(s.backend).listModels().map { ModelOption(it, modelLabel(it), Thinking.levels(s.provider)) }
     }
 
-    fun selectModel(value: String, asDefault: Boolean) = scope.launch {
+    private fun option(model: GatewayModel) = ModelOption(model.ref, model.name, model.thinking)
+
+    fun agentModels(s: AppSettings, state: AgentModels): AgentModels = catalog.of(s, state)
+
+    fun refreshAgent() = scope.launch { catalog.refreshQuietly(settings.current) }
+
+    fun selectModel(value: String) = scope.launch {
         val s = settings.current
-        val chat = conversation.current.value
-        val thinking = chat.own(s)?.thinking
-        settings.update { current ->
-            val next = if (asDefault) {
-                if (current.provider.isAgent) current.copy(agentModel = value) else current.copy(model = value)
-            } else {
-                current
-            }
-            next.withRecentModel(recentKey(current.provider, value))
+        settings.update { it.withRecentModel(recentKey(it.provider, value)) }
+        conversation.setOverrides(s.provider.name, value.takeIf { it != newChatModel(s) }, conversation.current.value.own(s)?.thinking)
+    }
+
+    fun selectThinking(value: String) = scope.launch {
+        val s = settings.current
+        conversation.setOverrides(s.provider.name, conversation.current.value.own(s)?.model, value.takeIf { it != s.thinking })
+        applyThinking()
+    }
+
+    fun useInNewChats() = scope.launch {
+        val s = settings.current
+        val choice = choice(s, conversation.current.value)
+        settings.update {
+            (if (it.provider.isAgent) it.copy(agentModel = choice.model) else it.copy(model = choice.model)).copy(thinking = choice.thinking)
         }
-        val default = if (s.provider.isAgent) s.agentModel else s.model
-        val chatModel = if (asDefault || value == default) null else value
-        conversation.setOverrides(s.provider.name, chatModel, thinking)
+        conversation.setOverrides(s.provider.name, null, null)
     }
 
-    fun selectThinking(value: String, asDefault: Boolean) = scope.launch {
-        val s = settings.current
-        val chat = conversation.current.value
-        val model = chat.own(s)?.model
-        if (asDefault) settings.update { it.copy(thinking = value) }
-        val chatThinking = if (asDefault || value == s.thinking) null else value
-        conversation.setOverrides(s.provider.name, model, chatThinking)
+    fun reset() = scope.launch {
+        conversation.setOverrides(settings.current.provider.name, null, null)
         applyThinking()
     }
 
@@ -147,13 +158,9 @@ class ModelPicker(
 
     fun choice(s: AppSettings, chat: Chat): ModelChoice {
         val own = chat.own(s)
-        val default = if (s.provider.isAgent) s.agentModel else s.model
-        return ModelChoice(
-            model = own?.model ?: default,
-            thinking = own?.thinking ?: s.thinking,
-            chatModel = own?.model,
-            chatThinking = own?.thinking,
-        )
+        val model = own?.model ?: newChatModel(s)
+        val thinking = own?.thinking ?: s.thinking
+        return ModelChoice(model, thinking, onlyHere = model != newChatModel(s) || thinking != s.thinking)
     }
 
     fun recents(s: AppSettings): List<String> {
@@ -163,6 +170,8 @@ class ModelPicker(
 
     companion object {
         fun recentKey(provider: Provider, value: String): String = if (value.isBlank()) "" else "${provider.name}:$value"
+
+        private fun newChatModel(s: AppSettings): String = if (s.provider.isAgent) s.agentModel else s.model
 
         private fun Chat.own(s: AppSettings): Chat? = takeIf { it.overrideProvider == s.provider.name }
     }

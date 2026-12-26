@@ -12,5 +12,7 @@ fun Response.toLlmException(): LlmException {
         ?: json["error"].text()
         ?: json["message"].text()
         ?: body.take(300).ifBlank { message }
-    return LlmException(code, message, header("Retry-After")?.trim()?.toLongOrNull())
+    val error = json["error"].obj()
+    val type = error?.get("code").text() ?: error?.get("type").text() ?: json["code"].text() ?: json["type"].text()
+    return LlmException(code, message, header("Retry-After")?.trim()?.toLongOrNull(), type)
 }

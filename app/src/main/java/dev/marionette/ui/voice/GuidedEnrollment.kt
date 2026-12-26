@@ -1,5 +1,8 @@
 package dev.marionette.ui.voice
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -31,7 +34,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -62,6 +64,8 @@ internal class GuidedEnrollment {
     var step by mutableIntStateOf(-1)
     var countdown by mutableIntStateOf(0)
     var rejected by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var unheard by mutableStateOf(false)
     var saving by mutableStateOf(false)
     internal var appendFirst = false
     internal var start: (Boolean) -> Unit = {}
@@ -87,12 +91,28 @@ internal class GuidedEnrollment {
         countdown = EnrollDistance.entries[index].countdown
         if (countdown == 0) start(append(index))
     }
+
+    companion object {
+        val Saver = listSaver<GuidedEnrollment, Any>(
+            save = { listOf(it.step, it.countdown, it.rejected, it.saving, it.appendFirst) },
+            restore = {
+                GuidedEnrollment().apply {
+                    step = it[0] as Int
+                    countdown = it[1] as Int
+                    rejected = it[2] as Boolean
+                    saving = it[3] as Boolean
+                    appendFirst = it[4] as Boolean
+                }
+            },
+        )
+    }
 }
 
 @Composable
 internal fun rememberGuidedEnrollment(start: (append: Boolean) -> Unit, onDone: () -> Unit = {}): GuidedEnrollment {
     val context = LocalContext.current
-    val state = remember { GuidedEnrollment() }
+    val activity = LocalActivity.current
+    val state = rememberSaveable(saver = GuidedEnrollment.Saver) { GuidedEnrollment() }
     val currentStart by rememberUpdatedState(start)
     val currentDone by rememberUpdatedState(onDone)
     state.start = { currentStart(it) }
@@ -107,6 +127,8 @@ internal fun rememberGuidedEnrollment(start: (append: Boolean) -> Unit, onDone: 
                 state.end()
             } else {
                 state.rejected = voice.enrollRejected
+                state.failed = voice.enrollFailed
+                state.unheard = voice.enrollUnheard
                 if (!state.rejected) state.step++
                 if (state.step >= EnrollDistance.entries.size) state.end()
             }
@@ -131,7 +153,11 @@ internal fun rememberGuidedEnrollment(start: (append: Boolean) -> Unit, onDone: 
         }
     }
     DisposableEffect(Unit) {
-        onDispose { if (VoiceBus.status.value.phase == VoicePhase.ENROLLING) VoiceService.send(context, VoiceService.ACTION_ENROLL_CANCEL) }
+        onDispose {
+            if (activity?.isChangingConfigurations != true && VoiceBus.status.value.phase == VoicePhase.ENROLLING) {
+                VoiceService.send(context, VoiceService.ACTION_ENROLL_CANCEL)
+            }
+        }
     }
     val view = LocalView.current
     val busy = enrolling || state.saving || state.active
@@ -188,7 +214,12 @@ internal fun GuidedEnrollmentContent(state: GuidedEnrollment, phrase: String, un
         Text(stringResource(distance.title), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(distance.body, ENROLL_STEP_TARGET), style = MaterialTheme.typography.bodyMedium)
         AnimatedVisibility(state.rejected, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Text(stringResource(R.string.wake_step_rejected), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            val problem = when {
+                state.failed -> stringResource(R.string.wake_step_save_failed)
+                state.unheard -> stringResource(R.string.stop_step_unheard, phrase)
+                else -> stringResource(R.string.wake_step_rejected)
+            }
+            Text(problem, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
         AnimatedContent(state.countdown, transitionSpec = { (scaleIn(initialScale = 1.4f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut()) using SizeTransform(clip = false) }, label = "countdown") { countdown ->
         if (countdown > 0) {

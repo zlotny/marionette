@@ -33,4 +33,15 @@ class AgentInboxTest {
         assertEquals(1, other.session)
         assertEquals("Otro", other.turns.single().reply)
     }
+
+    @Test
+    fun theAgentPicksTheChannel() {
+        assertEquals(UpdateChannel.NOTIFICATION to "Terminado.", AgentInbox.channelOf("Terminado.", speakAll = false))
+        assertEquals(UpdateChannel.VOICE to "Terminado.", AgentInbox.channelOf("Terminado.", speakAll = true))
+        assertEquals(UpdateChannel.VOICE to "Terminado.", AgentInbox.channelOf("[[voice]]\nTerminado.", speakAll = false))
+        assertEquals(UpdateChannel.VOICE to "Terminado.", AgentInbox.channelOf("[[Voice]] Terminado.", speakAll = false))
+        assertEquals(UpdateChannel.CHAT to "Terminado.", AgentInbox.channelOf("[[chat]]\n\nTerminado.", speakAll = true))
+        assertEquals(UpdateChannel.NOTIFICATION to "Terminado.", AgentInbox.channelOf("[[notification]] Terminado.", speakAll = true))
+        assertEquals("", AgentInbox.channelOf("[[voice]]", speakAll = false).second)
+    }
 }

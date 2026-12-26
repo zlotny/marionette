@@ -2,6 +2,8 @@ package dev.marionette.agent
 
 import dev.marionette.core.AppJson
 import dev.marionette.core.Logger
+import dev.marionette.core.string
+import dev.marionette.ui.activity.ActionText
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -15,19 +17,34 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 enum class TurnSource { TEXT, VOICE, DEBUG, AGENT }
 
 @Serializable
-enum class TurnStatus { THINKING, ANSWERED, FAILED, CANCELLED }
+enum class TurnStatus { THINKING, WAITING, ANSWERED, FAILED, CANCELLED }
+
+enum class StopReason { USER, VOICE, CLOSED, EXPIRED }
 
 private fun Turn.settled(): Turn =
-    if (status != TurnStatus.CANCELLED && status != TurnStatus.FAILED) this
-    else copy(steps = steps.map { if (it is ToolStep && it.status == StepStatus.RUNNING) it.copy(status = StepStatus.FAILED) else it })
+    if (status == TurnStatus.THINKING || status == TurnStatus.ANSWERED) this else cut()
+
+fun Turn.cut(): Turn = copy(steps = steps.map { if (it is ToolStep && it.status == StepStatus.RUNNING) it.copy(status = StepStatus.CUT) else it })
+
+fun Turn.reloaded(now: Long): Turn {
+    if (status != TurnStatus.THINKING && status != TurnStatus.WAITING) return this
+    val from = if (status == TurnStatus.WAITING) since else id
+    val lost = !sent && attachments.isNotEmpty()
+    return when {
+        lost || (status == TurnStatus.THINKING && tries >= TurnQueue.MAX_RESTARTS) || (input.isBlank() && attachments.isEmpty()) -> copy(status = TurnStatus.CANCELLED, stopReason = StopReason.CLOSED)
+        now - from > TurnQueue.WINDOW_MILLIS -> copy(status = TurnStatus.CANCELLED, stopReason = if (status == TurnStatus.WAITING) StopReason.EXPIRED else StopReason.CLOSED)
+        else -> copy(status = TurnStatus.WAITING, since = from, reply = "", undelivered = false, tries = if (status == TurnStatus.THINKING) tries + 1 else tries)
+    }.cut()
+}
 
 @Serializable
-enum class StepStatus { RUNNING, DONE, FAILED, DECLINED }
+enum class StepStatus { RUNNING, DONE, FAILED, DECLINED, CUT }
 
 @Serializable
 sealed interface TurnStep
@@ -36,7 +53,36 @@ sealed interface TurnStep
 data class Note(val text: String) : TurnStep
 
 @Serializable
-data class ToolStep(val callId: String, val tool: String, val summary: String, val status: StepStatus, val detail: String? = null) : TurnStep
+data class ToolStep(
+    val callId: String,
+    val tool: String,
+    val summary: String,
+    val status: StepStatus,
+    val detail: String? = null,
+    val args: String? = null,
+    val result: String? = null,
+    val at: Long = 0,
+    val millis: Long? = null,
+    val exitCode: Int? = null,
+) : TurnStep {
+    fun ended(status: StepStatus, exitCode: Int? = this.exitCode): ToolStep =
+        copy(status = if (status == StepStatus.FAILED && exitCode != null) StepStatus.DONE else status, exitCode = exitCode)
+
+    companion object {
+        private const val MAX_CHARS = 2_000
+
+        fun input(args: JsonObject): String? = clip(args.string("command") ?: ActionText.readable(args))
+
+        fun output(result: JsonObject): String? = clip(ActionText.readable(result, setOf("ok")))
+
+        fun clip(text: String): String? = text.trim().ifEmpty { null }?.let { if (it.length > MAX_CHARS) it.take(MAX_CHARS) + "…" else it }
+    }
+}
+
+fun List<TurnStep>.withNote(text: String): List<TurnStep> {
+    val at = indexOfLast { it !is ToolStep || it.status != StepStatus.RUNNING } + 1
+    return take(at) + Note(text) + drop(at)
+}
 
 @Serializable
 data class Turn(
@@ -48,10 +94,22 @@ data class Turn(
     val status: TurnStatus = TurnStatus.THINKING,
     val error: String? = null,
     val quiet: Boolean = false,
+    val ended: Boolean = false,
     val undelivered: Boolean = false,
+    val failure: DeliveryFailure? = null,
     val replySpoken: Boolean = false,
     val attachments: List<String> = emptyList(),
-)
+    val stopReason: StopReason? = null,
+    val sent: Boolean = false,
+    val sentAt: Long = 0,
+    val sentTail: String = "",
+    val run: String? = null,
+    val runs: List<String> = emptyList(),
+    val since: Long = 0,
+    val tries: Int = 0,
+) {
+    val answerable: Boolean get() = sent || attachments.isEmpty()
+}
 
 @Serializable
 data class Chat(
@@ -68,8 +126,12 @@ data class Chat(
     val pinned: Boolean = false,
     val session: Int = 0,
     val wasVoice: Boolean = false,
+    val seen: Long = System.currentTimeMillis(),
+    val news: Boolean = false,
 ) {
     val voice: Boolean get() = turns.firstOrNull()?.let { it.source == TurnSource.VOICE } ?: wasVoice
+
+    val unread: Boolean get() = news || turns.lastOrNull()?.let { it.source == TurnSource.AGENT && it.id > seen } == true
 
     fun matches(query: String): Boolean = query.isBlank() ||
         title.contains(query, ignoreCase = true) ||
@@ -112,17 +174,25 @@ class Conversation(
     @Synchronized
     private fun updateLocked(id: Long, transform: (Turn) -> Turn): Chat? {
         var answered: Chat? = null
+        var worked = false
         val apply = { chat: Chat ->
-            val before = chat.turns.firstOrNull { it.id == id }?.status
+            val old = chat.turns.firstOrNull { it.id == id }
+            val before = old?.status
             val turns = chat.turns.map { turn -> if (turn.id == id) transform(turn).settled() else turn }
-            val after = turns.firstOrNull { it.id == id }?.status
+            val new = turns.firstOrNull { it.id == id }
+            val after = new?.status
+            worked = old != null && new != null && (old.sent != new.sent || old.run != new.run || old.steps.progress() != new.steps.progress())
             val settledNow = before == TurnStatus.THINKING && after != null && after != TurnStatus.THINKING
-            chat.copy(turns = turns, updated = if (settledNow) System.currentTimeMillis() else chat.updated).also { next ->
+            chat.copy(
+                turns = turns,
+                updated = if (settledNow) System.currentTimeMillis() else chat.updated,
+                news = chat.news || (settledNow && after == TurnStatus.ANSWERED && new.reply.isNotBlank() && chat.id != _current.value.id),
+            ).also { next ->
                 val first = next.turns.singleOrNull()
                 if (first != null && first.id == id && settledNow && first.status == TurnStatus.ANSWERED && next.title == titleFrom(first.input)) answered = next
             }
         }
-        val persist = { chat: Chat -> chat.turns.any { it.id == id && it.status != TurnStatus.THINKING } }
+        val persist = { chat: Chat -> worked || chat.turns.any { it.id == id && it.status != TurnStatus.THINKING } }
         if (_current.value.turns.any { it.id == id }) {
             edit(persist = persist, transform = apply)
         } else {
@@ -131,8 +201,29 @@ class Conversation(
         return answered
     }
 
+    private fun List<TurnStep>.progress(): List<Pair<String, StepStatus>> = filterIsInstance<ToolStep>().map { it.callId to it.status }
+
+    fun waiting(): List<Pair<Chat, Turn>> = (listOf(_current.value) + _chats.value).distinctBy { it.id }
+        .flatMap { chat -> chat.turns.filter { it.status == TurnStatus.WAITING }.map { chat to it } }
+        .sortedBy { it.second.id }
+
+    fun of(chatId: String): Chat? = _current.value.takeIf { it.id == chatId } ?: _chats.value.firstOrNull { it.id == chatId }
+
+    fun owner(turnId: Long): Chat? = (listOf(_current.value) + _chats.value).firstOrNull { chat -> chat.turns.any { it.id == turnId } }
+
+    private var lastId = 0L
+
+    @Synchronized
+    fun nextId(): Long = maxOf(System.currentTimeMillis(), lastId + 1).also { lastId = it }
+
+    fun drop(turnId: Long) {
+        val owner = owner(turnId) ?: return
+        change(owner.id) { chat -> chat.copy(turns = chat.turns.filterNot { it.id == turnId }) }
+    }
+
     @Synchronized
     fun receive(chatId: String, session: Int, turn: Turn) {
+        if (synchronized(deleted) { chatId in deleted }) return
         val known = _current.value.id == chatId || _chats.value.any { it.id == chatId }
         if (known) {
             change(chatId) { it.copy(turns = it.turns + turn, updated = System.currentTimeMillis(), archived = false) }
@@ -152,7 +243,12 @@ class Conversation(
     fun open(id: String) {
         if (id == _current.value.id) return
         val chat = _chats.value.firstOrNull { it.id == id }
-        if (chat != null) select(chat) else if (!ready) pendingOpen = id
+        if (chat == null) {
+            if (!ready) pendingOpen = id
+            return
+        }
+        select(chat)
+        if (chat.unread) edit { it.copy(seen = System.currentTimeMillis(), news = false) }
     }
 
     fun rename(id: String, title: String) = change(id) { it.copy(title = title.trim()) }
@@ -180,7 +276,17 @@ class Conversation(
 
     fun setSessionThinking(id: String, thinking: String) = change(id) { it.copy(sessionThinking = thinking) }
 
+    private val deletedFile = directory?.parentFile?.let { File(it, "deleted-chats.txt") }
+    private val deleted: MutableSet<String> by lazy {
+        deletedFile?.takeIf { it.exists() }?.let { file -> runCatching { file.readLines().filter { it.isNotBlank() } }.getOrNull() }.orEmpty().toMutableSet()
+    }
+
     fun delete(id: String) {
+        synchronized(deleted) {
+            deleted += id
+            val kept = deleted.toList().takeLast(DELETED_LIMIT)
+            deletedFile?.let { file -> scope?.launch(Dispatchers.IO) { runCatching { file.writeText(kept.joinToString("\n")) } } }
+        }
         _chats.update { list -> list.filterNot { it.id == id } }
         if (id == _current.value.id) select(Chat(newId()), keepOutgoing = false)
         directory?.let { dir -> scope?.launch(Dispatchers.IO) { io.withLock { File(dir, "$id.json").delete() } } }
@@ -190,9 +296,11 @@ class Conversation(
 
     @Synchronized
     private fun select(chat: Chat, keepOutgoing: Boolean = true) {
-        val outgoing = _current.value
+        val current = _current.value
+        val outgoing = if (current.unread) current.copy(seen = System.currentTimeMillis(), news = false) else current
         if (keepOutgoing && outgoing.id != chat.id && outgoing.turns.isNotEmpty()) {
             _chats.update { list -> (list.filterNot { it.id == outgoing.id } + outgoing).sortedByDescending { it.updated } }
+            if (current.unread) save(outgoing)
         }
         _current.value = chat
         _turns.value = chat.turns
@@ -241,7 +349,7 @@ class Conversation(
                 runCatching { AppJson.decodeFromString(Chat.serializer(), file.readText()) }
                     .onFailure { Logger.w("Chat load failed: ${file.name}", it) }
                     .getOrNull()
-                    ?.let { chat -> chat.copy(turns = chat.turns.map { if (it.status == TurnStatus.THINKING) it.copy(status = TurnStatus.CANCELLED).settled() else it }) }
+                    ?.let { chat -> chat.copy(turns = chat.turns.map { it.reloaded(System.currentTimeMillis()) }) }
             }
         }
         _chats.update { current -> (current + loaded.filterNot { chat -> current.any { it.id == chat.id } }).sortedByDescending { it.updated } }
@@ -261,6 +369,7 @@ class Conversation(
 
     companion object {
         private const val TITLE_LENGTH = 48
+        private const val DELETED_LIMIT = 200
 
         fun newId(): String = UUID.randomUUID().toString()
 

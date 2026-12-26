@@ -18,9 +18,9 @@ declare -a PROFILES=(
 )
 [ -n "${ONLY:-}" ] && PROFILES=($(printf '%s\n' "${PROFILES[@]}" | grep -E "^(${ONLY})\|" | tr ' ' '~'))
 if [ ! -f "$WAV" ]; then
-  say -o build/badnet/wake.aiff "Hey Marionette."
-  say -v Monica -o build/badnet/req.aiff "Dime solo un número del uno al diez, sin nada más."
-  ffmpeg -loglevel error -y -i build/badnet/wake.aiff -f lavfi -t 0.9 -i anullsrc=r=16000:cl=mono -i build/badnet/req.aiff -f lavfi -t 1.5 -i anullsrc=r=16000:cl=mono \
+  espeak-ng -v en -w build/badnet/wake.raw.wav "Hey Marionette."
+  espeak-ng -v es -w build/badnet/req.raw.wav "Dime solo un número del uno al diez, sin nada más."
+  ffmpeg -loglevel error -y -i build/badnet/wake.raw.wav -f lavfi -t 0.9 -i anullsrc=r=16000:cl=mono -i build/badnet/req.raw.wav -f lavfi -t 1.5 -i anullsrc=r=16000:cl=mono \
     -filter_complex "[0:a]aresample=16000,aformat=channel_layouts=mono[a];[2:a]aresample=16000,aformat=channel_layouts=mono[b];[a][1:a][b][3:a]concat=n=4:v=0:a=1" \
     -ar 16000 -ac 1 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact "$WAV"
 fi

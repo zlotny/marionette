@@ -17,9 +17,12 @@ CANCEL_HIDE_MS = 1500
 SEND_NOW_MS = 1000
 VOICE_GONE_CUT_MS = (6000, 9500)
 SETTLE_S = 7.5
+BUSY_PERCENT = 85
 IDLE_PHASES = {"OFF", "PAUSED", "WAITING"}
 
 REPLIES = [
+    ("déjalos tar", {"tool": "end_conversation", "args": {}}),
+    ("déjame en paz", {"text": "Vale, te dejo tranquilo.", "tool": "end_conversation", "args": {}}),
     ("qué hora es", {"text": "Son las diez y cuarto."}),
     ("tokio", {"text": "En Tokio son las seis de la tarde."}),
     ("temporizador", {"tool": "set_timer", "args": {"seconds": 300}, "after": "Temporizador de cinco minutos en marcha."}),
@@ -27,9 +30,9 @@ REPLIES = [
     ("factura", {"text": "Gasto de la factura:\n\n| Concepto | Importe |\n|---|---|\n| Luz | 40,20 € |\n| Agua | 18,75 € |\n\n**Total: 58,95 €**"}),
     ("espera", {"text": "Ya está, he terminado la tarea larga.", "delay": 12}),
     ("olvida", {"tool": "new_conversation", "args": {}}),
-    ("viaje", {"tool": "ask_user", "args": {"question": "¿Cómo prefieres viajar?", "options": ["Tren", "Coche", "Avión"], "other": True}}),
+    ("viaje", {"tool": "ask_choice", "args": {"question": "¿Cómo prefieres viajar?", "options": ["Tren", "Coche", "Avión"], "other": True}}),
     ("receta", {"text": "Una tortilla de patatas lleva huevos, patatas, aceite y sal.", "tool": "suggest_replies", "args": {"replies": ["¿Con cebolla?", "¿Cuánto tarda?", "Versión sin huevo"]}}),
-    ("prioridades", {"tool": "ask_user", "args": {"question": "¿Qué te importa más en el hotel?", "options": ["Precio", "Ubicación", "Desayuno", "Piscina"], "type": "rank"}}),
+    ("prioridades", {"tool": "ask_choice", "args": {"question": "¿Qué te importa más en el hotel?", "options": ["Precio", "Ubicación", "Desayuno", "Piscina"], "type": "rank"}}),
     ("borrador", {"text": "Aquí tienes dos versiones.", "tool": "draft_message", "args": {"kind": "message", "to": "Lucía", "variants": [{"label": "Cercano", "body": "¡Hola Lucía! Llego unos diez minutos tarde, perdona."}, {"label": "Formal", "body": "Hola Lucía, llegaré con unos diez minutos de retraso. Disculpa las molestias."}]}}),
     ("restaurantes", {"text": "Tres sitios cerca de ti.", "tool": "show_places", "args": {"title": "Restaurantes cerca", "places": [{"name": "O Pazo", "address": "Rúa Real 12, Vimianzo", "latitude": 43.11, "longitude": -9.03, "note": "Marisco, menú del día 14 €", "rating": 4.6, "phone": "+34981000000"}, {"name": "Casa Pepe", "address": "Praza do Concello 3", "latitude": 43.112, "longitude": -9.031, "note": "Pulpo y carnes", "rating": 4.3}]}}),
     ("configurar", {"tool": "show_steps", "args": {"title": "Activar la depuración USB", "steps": [{"title": "Abre Ajustes", "detail": "Desliza hacia abajo y toca el engranaje."}, {"title": "Entra en Información del teléfono"}, {"title": "Toca 7 veces Número de compilación", "detail": "Verás un aviso de que ya eres desarrollador."}, {"title": "Vuelve a Sistema > Opciones para desarrolladores"}, {"title": "Activa Depuración USB"}]}}),
@@ -41,6 +44,9 @@ REPLIES = [
     ("enlaces", {"text": "Estas son las mejores fuentes.", "tool": "show_links", "args": {"links": [{"url": "https://developer.android.com/", "title": "Android Developers", "snippet": "Documentación oficial de Android."}, {"url": "https://kotlinlang.org/docs/home.html", "title": "Kotlin docs", "source": "Kotlin"}]}}),
     ("notas", {"tool": "suggest_replies", "args": {"replies": ["Ponme un recordatorio", "Ábreme Keep en Play Store"]}, "after": "No tienes ninguna app de notas ni de recordatorios. Lo más parecido es Calendar."}),
     ("aplicaciones", {"tool": "list_apps", "args": {}, "after": " ".join(["Tienes instaladas muchas aplicaciones, entre ellas el reloj, la cámara, el calendario y los mapas."] * 4)}),
+    ("skills", {"text": "Se puede hacer casi todo solo cambiando `openclaw.json` y moviendo carpetas. Lo único que no se puede compartir son las herramientas del móvil.\n\n### Cómo está ahora\n\n| | home (Telegram) | marionette (app) |\n|---|---|---|\n| Skills propias | 18 en `workspace-home/skills` | 17 aprendidas en `agents/marionette/skills` |\n| Herramientas | `exec`, `web_fetch` | las del móvil |\n\n### Qué propongo\n\n1. Mover las skills comunes a `~/.openclaw/skills`.\n2. Dejar las del móvil solo en marionette.\n3. Activar `tools.inherit` en home.",
+                "tool": "ask_choice", "args": {"question": "¿Qué aplico?", "options": ["Todo (1, 2 y 3)", "Solo las skills (1 y 2)", "Nada aún, primero quiero ver el diff"], "other": True}}),
+    ("informe", {"pace": 0.12, "text": "## Resumen\n\nHe revisado la configuración y hay **tres puntos** que conviene cambiar.\n\n" + "\n\n".join(f"### Punto {i}\n\nEl valor de `opcion_{i}` está en `false` y debería estar en `true`, porque si no el agente no ve las herramientas del grupo {i}. Esto afecta a las peticiones de voz y a las escritas por igual.\n\n- Antes: `opcion_{i} = false`\n- Después: `opcion_{i} = true`" for i in range(1, 6)) + "\n\n```json\n{\n  \"opcion_1\": true,\n  \"opcion_2\": true\n}\n```\n\n¿Quieres que lo aplique?"}),
     ("cuento", {"text": " ".join(["Había una vez un pueblo pequeño junto a un río muy largo, donde cada mañana la gente se despertaba con el canto de los pájaros."] * 6)}),
 ]
 
@@ -50,6 +56,8 @@ SCENARIOS = [
     {"name": "launch_then_follow_up", "trigger": "WAKE_WORD", "stt": ["pon un temporizador de cinco minutos"], "inject": 1},
     {"name": "follow_up_speech", "trigger": "WAKE_WORD", "stt": ["qué hora es", "y en Tokio"], "inject": 2},
     {"name": "confirm_by_voice", "trigger": "WAKE_WORD", "stt": ["mándale un sms a Lucía que llego tarde", "no"], "inject": 2},
+    {"name": "end_conversation_silent", "trigger": "WAKE_WORD", "stt": ["déjalos tar"], "inject": 1, "ends": True, "speaks": False},
+    {"name": "end_conversation_spoken", "trigger": "WAKE_WORD", "stt": ["haz eso y déjame en paz"], "inject": 1, "ends": True, "speaks": True},
     {"name": "actions_while_speaking", "trigger": "WAKE_WORD", "stt": ["qué aplicaciones tengo"], "inject": 1, "cancel_after_speak_s": 4},
     {"name": "cancel_while_speaking", "trigger": "WAKE_WORD", "stt": ["cuéntame un cuento"], "inject": 1, "cancel_after_speak_s": 1.5},
     {"name": "volume_key_silences", "trigger": "WAKE_WORD", "stt": ["cuéntame un cuento"], "inject": 1, "key_after_speak_s": (1.5, "KEYCODE_VOLUME_DOWN")},
@@ -57,21 +65,26 @@ SCENARIOS = [
     {"name": "voice_gone_over_talk", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1, "clip": "ux_me_then_others.wav", "speaker_profile": True},
     {"name": "send_now_over_talk", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1, "clip": "ux_talking.wav", "send_after_listen_s": 3},
     {"name": "car_speaker_keeps_channel", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1,
-     "route": ["--ez", "car", "true"], "expect_route": "android-auto 12 null", "expect_cues": True},
+     "route": ["--ez", "car", "true"], "expect_route": "android-auto 12 null", "expect_cues": True, "no_boost": True},
     {"name": "car_bluetooth_level", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1,
-     "route": ["--ez", "car", "true", "--es", "a2dp", "E8:8C"], "expect_route": "bt:E8:8C 1 8", "expect_cues": True, "min_level_db": -18},
+     "route": ["--ez", "car", "true", "--es", "a2dp", "E8:8C"], "expect_route": "bt:E8:8C 1 8", "expect_cues": True, "no_boost": True},
     {"name": "bluetooth_level", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1,
-     "route": ["--es", "a2dp", "E8:8C"], "expect_route": "bt:E8:8C 16 8", "expect_cues": True, "min_level_db": -18},
-    {"name": "car_android_auto_level", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1,
-     "route": ["--ez", "car", "true"], "expect_route": "android-auto 12 null", "expect_cues": True, "min_level_db": -18},
+     "route": ["--es", "a2dp", "E8:8C"], "expect_route": "bt:E8:8C 1 8", "expect_cues": True, "no_boost": True},
     {"name": "device_volume_lowers", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1,
-     "route": ["--es", "a2dp", "E8:8C", "--ei", "volume", "-50"], "expect_route": "bt:E8:8C 16 8", "out_db": [-18, -13]},
+     "route": ["--es", "a2dp", "E8:8C", "--ei", "volume", "-50"], "expect_route": "bt:E8:8C 1 8", "gain_db": [-7, -5]},
     {"name": "device_volume_mutes", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1,
-     "route": ["--es", "a2dp", "E8:8C", "--ei", "volume", "-100"], "expect_route": "bt:E8:8C 16 8", "out_db": [-120, -90]},
+     "route": ["--es", "a2dp", "E8:8C", "--ei", "volume", "-100"], "expect_route": "bt:E8:8C 1 8", "out_db": [-120, -90]},
     {"name": "phone_volume_raises", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1, "phone_volume": 100, "out_db": [-14, -10]},
     {"name": "car_call_link_phone_speaker", "trigger": "WAKE_WORD", "stt": ["qué hora es"], "inject": 1,
      "route": ["--ez", "car", "true", "--es", "sco", "AA:BB", "--ez", "aa_phone", "true"], "expect_route": "android-auto 13 2", "expect_cues": False},
 ]
+
+GROUPS = {
+    "turn": ["simple", "assist_key", "launch_then_follow_up", "follow_up_speech", "confirm_by_voice", "no_speech", "end_conversation_silent", "end_conversation_spoken"],
+    "cancel": ["actions_while_speaking", "cancel_while_speaking", "volume_key_silences", "voice_gone_over_talk", "send_now_over_talk"],
+    "audio": ["car_speaker_keeps_channel", "car_bluetooth_level", "bluetooth_level",
+              "device_volume_lowers", "device_volume_mutes", "phone_volume_raises", "car_call_link_phone_speaker"],
+}
 
 
 class Mock:
@@ -82,7 +95,13 @@ class Mock:
 
     def next_transcript(self):
         with self.lock:
-            return self.transcripts.pop(0) if self.transcripts else ""
+            now = time.monotonic()
+            if now - getattr(self, "last_stt_at", 0) < 0.3:
+                self.last_stt_at = now
+                return self.last_stt
+            self.last_stt = self.transcripts.pop(0) if self.transcripts else ""
+            self.last_stt_at = now
+            return self.last_stt
 
 
 MOCK = Mock()
@@ -105,7 +124,7 @@ def reply_for(messages):
     return {"text": "Vale."}
 
 
-def sse(handler, chunks):
+def sse(handler, chunks, pace=0.02):
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream")
     handler.send_header("Cache-Control", "no-cache")
@@ -113,7 +132,7 @@ def sse(handler, chunks):
     for chunk in chunks:
         handler.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
         handler.wfile.flush()
-        time.sleep(0.02)
+        time.sleep(pace)
     handler.wfile.write(b"data: [DONE]\n\n")
     handler.wfile.flush()
 
@@ -177,7 +196,7 @@ class Handler(BaseHTTPRequestHandler):
             MOCK.log.append(("llm", reply.get("tool") or reply.get("text", "")[:40]))
             if request.get("stream"):
                 self.close_connection = True
-                return sse(self, completion_chunks(reply))
+                return sse(self, completion_chunks(reply), reply.get("pace", 0.02))
             return self.send_json(completion_full(reply))
         self.send_json({"error": "not found"}, 404)
 
@@ -288,11 +307,13 @@ def check_route(sc, events):
         failures.append(f"route {routes}, expected {sc['expect_route']}")
     levels = [d for _, e, d in events if e == "speech_level"]
     if sc.get("no_boost") and levels:
-        failures.append(f"phone speaker boosted: {levels}")
+        failures.append(f"speech level changed at 100% volume: {levels}")
     if "out_db" in sc and (not levels or not sc["out_db"][0] <= int(levels[-1].split()[5]) <= sc["out_db"][1]):
         failures.append(f"speech level {levels}, expected out in {sc['out_db']}")
-    if "min_level_db" in sc and (not levels or int(levels[-1].split()[5]) < sc["min_level_db"]):
-        failures.append(f"speech level {levels}, expected at least {sc['min_level_db']} dB")
+    if "gain_db" in sc:
+        gain = int(levels[-1].split()[5]) - int(levels[-1].split()[1]) if levels else None
+        if gain is None or not sc["gain_db"][0] <= gain <= sc["gain_db"][1]:
+            failures.append(f"speech gain {gain} dB, expected {sc['gain_db']}")
     if "expect_cues" not in sc:
         return failures
     opened = [t for t, e, _ in events if e == "cue_open"]
@@ -355,6 +376,20 @@ def check_send_now(sc, events):
     return []
 
 
+def check_ends(sc, events):
+    if not sc.get("ends"):
+        return []
+    names = [e for _, e, _ in events]
+    failures = []
+    if "conversation_end" not in names:
+        failures.append("the conversation did not end")
+    if "follow_up" in names:
+        failures.append("listened again after end_conversation")
+    if ("speak_start" in names) != sc["speaks"]:
+        failures.append("spoke" if "speak_start" in names else "did not speak the sentence")
+    return failures
+
+
 def check_silence(sc, events):
     if not sc.get("key_after_speak_s"):
         return []
@@ -365,8 +400,10 @@ def check_silence(sc, events):
     failures = []
     if not any(e == "speak_end" and at <= t <= at + 1000 for t, e, _ in events):
         failures.append("speech did not end within 1 s of the key")
-    if not any(e == "earcon" and d == "WAKE" and at < t <= at + 2000 for t, e, d in events):
-        failures.append("no listen within 2 s of silence")
+    if not any(e == "turn_end" and at <= t <= at + 1000 for t, e, _ in events):
+        failures.append("turn did not end within 1 s of the key")
+    if any(e == "earcon" and d == "WAKE" and t > at for t, e, d in events):
+        failures.append("listening earcon after the key ended the turn")
     return failures
 
 
@@ -448,6 +485,7 @@ def run_scenario(sc, out_dir, events):
     failures += check_send_now(sc, scenario_events)
     failures += check_voice_gone(sc, scenario_events)
     failures += check_silence(sc, scenario_events)
+    failures += check_ends(sc, scenario_events)
     if sc.get("speaker_profile"):
         adb("shell", "run-as", PKG, "rm", "-f", "files/wake-samples/speech-1.wav")
         wait_profile(events, None)
@@ -459,38 +497,88 @@ def run_scenario(sc, out_dir, events):
     return failures
 
 
+def select(only, group):
+    names = [n for n in only.split(",") if n] + [n for g in group.split(",") if g for n in GROUPS.get(g, [f"group {g}"])]
+    unknown = set(names) - {sc["name"] for sc in SCENARIOS}
+    if unknown:
+        sys.exit(f"unknown: {', '.join(sorted(unknown))}; groups: {', '.join(GROUPS)}; scenarios: {', '.join(sc['name'] for sc in SCENARIOS)}")
+    return [sc for sc in SCENARIOS if not names or sc["name"] in names]
+
+
+def missing_audio(sc):
+    paths = [f"{FILES}/{sc.get('clip', 'ux_speech.wav')}"] if sc["inject"] else []
+    if sc.get("speaker_profile"):
+        paths.append("/data/local/tmp/ux_speech_profile.wav")
+    return [p for p in paths if adb("shell", "ls", p).strip() != p]
+
+
+def cpu_times():
+    with open("/proc/stat") as f:
+        values = [int(v) for v in f.readline().split()[1:9]]
+    return sum(values), values[3] + values[4]
+
+
+def cpu_busy(since):
+    total, idle = (now - then for now, then in zip(cpu_times(), since))
+    return round(100 * (1 - idle / total)) if total else 0
+
+
+def configure(url):
+    broadcast("DEBUG_BACKEND", "--es", "provider", "CUSTOM", "--es", "url", url, "--es", "model", "mock", "--es", "key", "mock",
+              "--ez", "onboarded", "true", "--es", "stt_engine", "CLOUD", "--es", "stt_cloud", "OPENAI", "--es", "stt_model", "gpt-4o-mini-transcribe",
+              "--es", "stt_url", url, "--es", "tts_engine", "SYSTEM", "--ei", "follow_up", "4", "--ez", "overlay", "true")
+    broadcast("DEBUG_KEY", "--es", "credential", "OPENAI", "--es", "key", "mock")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--out", default="build/ux")
     parser.add_argument("--only", default="")
+    parser.add_argument("--group", default="", help=", ".join(GROUPS))
+    parser.add_argument("--list", action="store_true")
     parser.add_argument("--serve", action="store_true")
+    parser.add_argument("--configure", action="store_true")
     args = parser.parse_args()
+    selected = select(args.only, args.group)
+    if args.list:
+        print("\n".join(sc["name"] for sc in selected))
+        return
+    url = f"http://10.0.2.2:{args.port}/v1"
     server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if args.serve:
+        if args.configure:
+            configure(url)
         print(f"mock on :{args.port}", flush=True)
         threading.Event().wait()
-    url = f"http://10.0.2.2:{args.port}/v1"
-    broadcast("DEBUG_BACKEND", "--es", "provider", "CUSTOM", "--es", "url", url, "--es", "model", "mock", "--es", "key", "mock",
-              "--ez", "onboarded", "true", "--es", "stt_engine", "CLOUD", "--es", "stt_cloud", "OPENAI", "--es", "stt_model", "gpt-4o-mini-transcribe",
-              "--es", "stt_url", url, "--es", "tts_engine", "SYSTEM", "--ei", "follow_up", "4", "--ez", "overlay", "true")
-    broadcast("DEBUG_KEY", "--es", "credential", "OPENAI", "--es", "key", "mock")
+    configure(url)
     events = Events()
     events.start()
     os.makedirs(args.out, exist_ok=True)
     results = []
-    for sc in SCENARIOS:
-        if args.only and sc["name"] not in args.only.split(","):
+    started = time.time()
+    for sc in selected:
+        missing = missing_audio(sc)
+        if missing:
+            results.append("SKIP")
+            print(f"SKIP {sc['name']}: missing {', '.join(missing)}", flush=True)
             continue
-        failures = run_scenario(sc, args.out, events)
-        results.append((sc["name"], failures))
-        print(f"{'PASS' if not failures else 'FAIL'} {sc['name']}", flush=True)
+        cpu, begin = cpu_times(), time.time()
+        try:
+            failures = run_scenario(sc, args.out, events)
+        except Exception as e:
+            failures = [f"{type(e).__name__}: {e}"]
+        busy = cpu_busy(cpu)
+        results.append("FAIL" if failures else "PASS")
+        overload = ", host overloaded: rerun this scenario when the CPU is free" if failures and busy >= BUSY_PERCENT else ""
+        print(f"{results[-1]} {sc['name']} ({time.time() - begin:.0f} s, host CPU {busy}%{overload})", flush=True)
         for failure in failures:
             print(f"  - {failure}", flush=True)
     events.stop()
     server.shutdown()
-    sys.exit(0 if all(not f for _, f in results) else 1)
+    print(f"{results.count('PASS')} passed, {results.count('FAIL')} failed, {results.count('SKIP')} skipped in {time.time() - started:.0f} s", flush=True)
+    sys.exit(1 if "FAIL" in results else 0)
 
 
 if __name__ == "__main__":

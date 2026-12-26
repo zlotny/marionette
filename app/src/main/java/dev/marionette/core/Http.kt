@@ -30,12 +30,15 @@ object Http {
         .writeTimeout(60, TimeUnit.SECONDS)
         .pingInterval(30, TimeUnit.SECONDS)
         .connectionPool(ConnectionPool(5, 60, TimeUnit.SECONDS))
+        .eventListenerFactory(CallObserver.listeners)
         .addInterceptor { chain ->
             chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
         }
         .build()
 
-    val agent: OkHttpClient = client.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build()
+    val agent: OkHttpClient = client.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.MINUTES).build()
+
+    val quiet: OkHttpClient = client.newBuilder().pingInterval(0, TimeUnit.SECONDS).build()
 
     val model: OkHttpClient = client.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
 
@@ -61,8 +64,12 @@ object Http {
     }
 
     fun dropConnections() {
-        LinkSpeed.reset()
         client.dispatcher.executorService.execute { client.connectionPool.evictAll() }
+    }
+
+    suspend fun reachable(url: String): Boolean {
+        val target = url.toHttpUrlOrNull()?.resolve("/") ?: return false
+        return runCatching { tools.newCall(Request.Builder().url(target).head().build()).await().use { true } }.getOrDefault(false)
     }
 
     fun warm(urls: List<String>) {

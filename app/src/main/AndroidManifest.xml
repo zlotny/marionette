@@ -164,6 +164,10 @@
         </activity>
 
         <receiver
+            android:name=".agent.LinkRestReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".tools.ScheduledActionReceiver"
             android:exported="false">
             <intent-filter>

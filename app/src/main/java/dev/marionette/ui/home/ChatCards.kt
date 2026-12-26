@@ -1,5 +1,11 @@
 package dev.marionette.ui.home
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import android.content.Context
 import dev.marionette.ui.components.ContentDirection
 import android.content.Intent
@@ -26,7 +32,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -75,7 +80,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -157,10 +161,10 @@ fun ToolCard(step: ToolStep, onSend: (String) -> Unit, onUpdate: (String) -> Uni
 
 @Composable
 private fun ChatCard(icon: ImageVector, title: String, trailing: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
-        Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    Surface(shape = CARD_SHAPE, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
+        Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.m)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = Space.s).weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 trailing?.invoke()
             }
@@ -202,15 +206,21 @@ fun DraftCard(draft: MessageDraft, onSend: (String) -> Unit) {
             OutlinedTextField(
                 value = bodies.getOrElse(index) { "" },
                 onValueChange = { text -> bodies = bodies.toMutableList().also { it[index] = text } },
-                textStyle = MaterialTheme.typography.bodyMedium,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp),
+                shape = MaterialTheme.shapes.large,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            CardAction(Icons.Rounded.ContentCopy, stringResource(R.string.reply_copy)) { context.copyText(body) }
-            CardAction(Icons.Rounded.Share, stringResource(R.string.draft_share)) { context.shareText(body, variant.subject) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+            CardIcon(Icons.Rounded.ContentCopy, stringResource(R.string.reply_copy)) { context.copyText(body) }
+            CardIcon(Icons.Rounded.Share, stringResource(R.string.draft_share)) { context.shareText(body, variant.subject) }
             when (draft.kind) {
-                "email" -> CardAction(Icons.Rounded.Mail, stringResource(R.string.draft_open_mail)) {
+                "email" -> CardIcon(Icons.Rounded.Mail, stringResource(R.string.draft_open_mail)) {
                     val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
                         .putExtra(Intent.EXTRA_TEXT, body)
                         .apply {
@@ -219,11 +229,12 @@ fun DraftCard(draft: MessageDraft, onSend: (String) -> Unit) {
                         }
                     context.launch(intent)
                 }
-                "message" -> CardAction(Icons.Rounded.Sms, stringResource(R.string.draft_open_messages)) {
+                "message" -> CardIcon(Icons.Rounded.Sms, stringResource(R.string.draft_open_messages)) {
                     val number = draft.to?.takeIf { it.matches(PHONE) }.orEmpty()
                     context.launch(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(number)}")).putExtra("sms_body", body))
                 }
             }
+            Spacer(Modifier.weight(1f))
             draft.to?.takeIf { draft.kind != "post" }?.let { to ->
                 val request = stringResource(R.string.draft_send_request, to, body)
                 Button(onClick = withTap(Haptic.SEND) { onSend(request) }) {
@@ -237,8 +248,17 @@ fun DraftCard(draft: MessageDraft, onSend: (String) -> Unit) {
 }
 
 @Composable
+private fun CardIcon(icon: ImageVector, label: String, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = withTap(action = onClick),
+        modifier = Modifier.size(44.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface),
+    ) { Icon(icon, label, Modifier.size(20.dp)) }
+}
+
+@Composable
 private fun CardAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = withTap(action = onClick)) {
+    FilledTonalButton(onClick = withTap(action = onClick), colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface)) {
         Icon(icon, null, Modifier.size(18.dp))
         Spacer(Modifier.width(Space.s))
         Text(label)
@@ -262,33 +282,25 @@ private fun PlaceRow(place: Place) {
     val target = place.latitude?.let { lat -> place.longitude?.let { lon -> "$lat,$lon" } } ?: listOfNotNull(place.name, place.address).joinToString(", ")
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f, fill = false))
+            Text(place.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             place.rating?.let {
                 Spacer(Modifier.width(Space.s))
-                Icon(Icons.Rounded.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                Icon(Icons.Rounded.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(String.format(LocalConfiguration.current.locales[0], "%.1f", it), style = MaterialTheme.typography.labelLarge)
             }
         }
         place.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         place.address?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            FilledTonalButton(onClick = withTap { context.launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(target)}"))) || context.launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(target)}"))) }) {
+        Row(Modifier.padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(colors = accentButton(), onClick = withTap { context.launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(target)}"))) || context.launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(target)}"))) }) {
                 Icon(Icons.Rounded.Directions, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.s))
                 Text(stringResource(R.string.places_navigate))
             }
             place.phone?.let { phone ->
-                OutlinedButton(onClick = withTap { context.launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}"))) }) {
-                    Icon(Icons.Rounded.Call, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(Space.s))
-                    Text(stringResource(R.string.places_call))
-                }
+                CardIcon(Icons.Rounded.Call, stringResource(R.string.places_call)) { context.launch(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}"))) }
             }
-            OutlinedButton(onClick = withTap { context.launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(if (place.latitude != null) "$target(${place.name})" else target)}"))) }) {
-                Icon(Icons.Rounded.Map, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(Space.s))
-                Text(stringResource(R.string.places_map))
-            }
+            CardIcon(Icons.Rounded.Map, stringResource(R.string.places_map)) { context.launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(if (place.latitude != null) "$target(${place.name})" else target)}"))) }
         }
     }
 }
@@ -387,11 +399,15 @@ fun RecipeCard(recipe: Recipe) {
             }
         }
         Text(stringResource(R.string.recipe_ingredients), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        recipe.ingredients.forEach { ingredient ->
-            Row {
-                Text("•", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = Space.s))
-                val amount = ingredient.amount?.let { amountText(it * factor, factor) }
-                Text(listOfNotNull(listOfNotNull(amount, ingredient.unit).joinToString(" ").ifEmpty { null }, ingredient.name).joinToString(" "), style = MaterialTheme.typography.bodyMedium)
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                recipe.ingredients.forEach { ingredient ->
+                    Row {
+                        Text("•", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = Space.s))
+                        val amount = ingredient.amount?.let { amountText(it * factor, factor) }
+                        Text(listOfNotNull(listOfNotNull(amount, ingredient.unit).joinToString(" ").ifEmpty { null }, ingredient.name).joinToString(" "), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
         }
         Text(stringResource(R.string.recipe_steps), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Space.s))
@@ -528,24 +544,26 @@ private fun QuizQuestions(quiz: Quiz) {
                             when (state) {
                                 1 -> MaterialTheme.colorScheme.primaryContainer
                                 2 -> MaterialTheme.colorScheme.errorContainer
-                                else -> Color.Transparent
+                                else -> MaterialTheme.colorScheme.surface
                             },
                             label = "quizOption",
                         )
-                        OutlinedButton(
+                        Button(
+                            shape = RoundedCornerShape(16.dp),
                             onClick = {
                                 haptics.performHapticFeedback(if (o == question.correct) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
                                 picks = picks.toMutableList().also { it[i] = o }
                             },
                             enabled = pick < 0,
-                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            colors = ButtonDefaults.buttonColors(
                                 containerColor = container,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
                                 disabledContainerColor = container,
                                 disabledContentColor = if (state == 3) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                             ),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
-                            Text(option, modifier = Modifier.weight(1f))
+                            Text(option, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
                             when (state) {
                                 1 -> Icon(Icons.Rounded.CheckCircle, stringResource(R.string.quiz_correct), Modifier.size(18.dp))
                                 2 -> Icon(Icons.Rounded.Cancel, stringResource(R.string.quiz_wrong), Modifier.size(18.dp))
@@ -585,7 +603,7 @@ private fun Flashcards(quiz: Quiz) {
     ) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = if (rotation > 90f) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+            color = if (rotation > 90f) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 140.dp)
@@ -689,9 +707,9 @@ fun LinksCard(links: Links) {
     ChatCard(Icons.Rounded.Language, stringResource(R.string.links_title)) {
         links.links.forEach { link ->
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.action_open), onClick = withTap { context.openUrl(link.url) }),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.action_open), onClick = withTap { context.openUrl(link.url) }),
             ) {
                 Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(link.source ?: Uri.parse(link.url).host.orEmpty().removePrefix("www."), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -702,5 +720,10 @@ fun LinksCard(links: Links) {
         }
     }
 }
+
+internal val CARD_SHAPE = RoundedCornerShape(24.dp)
+
+@Composable
+private fun accentButton() = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
 
 private val PHONE = Regex("\\+?[0-9 ()-]{3,}")

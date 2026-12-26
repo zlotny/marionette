@@ -96,6 +96,7 @@ import dev.marionette.ui.settings.BackendSetup
 import dev.marionette.ui.settings.ProviderPicker
 import dev.marionette.ui.settings.actions
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import dev.marionette.ui.settings.BackendViewModel
 import dev.marionette.ui.theme.Brand
 import kotlinx.coroutines.launch
@@ -114,18 +115,34 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
     val settings by MarionetteApp.graph.settings.settings.collectAsStateWithLifecycle()
     val voice by VoiceBus.status.collectAsStateWithLifecycle()
     val access = rememberAccessState()
-    BackHandler(enabled = index > 0) { index-- }
+    BackHandler(enabled = index > 0 && voice.phase != VoicePhase.ENROLLING) { index-- }
 
     val accesses = Access.relevant(context, settings)
     var name by rememberSaveable { mutableStateOf(settings.agentName) }
     var later by rememberSaveable { mutableStateOf(false) }
+    var advanceOnPass by rememberSaveable { mutableStateOf(false) }
     val turns by MarionetteApp.graph.conversation.turns.collectAsStateWithLifecycle()
     val canContinue = when (step) {
         OnboardingStep.NAME -> name.isNotBlank()
         OnboardingStep.BACKEND -> form.passed || later
-        OnboardingStep.PERMISSIONS -> accesses.filter { it.essential }.all(access::isGranted)
+        OnboardingStep.PERMISSIONS -> accesses.filter { it.essential }.all { access.isGranted(it) || access.skippable(it) }
         OnboardingStep.WAKE -> voice.phase != VoicePhase.ENROLLING
         else -> true
+    }
+    val testAndContinue = step == OnboardingStep.BACKEND && !form.passed && !later
+    val primaryEnabled = canContinue || (testAndContinue && (form.canTest || form.testing))
+    val blocker = when {
+        primaryEnabled -> null
+        step == OnboardingStep.NAME -> R.string.onboarding_missing_name
+        step == OnboardingStep.BACKEND -> R.string.onboarding_missing_backend
+        step == OnboardingStep.PERMISSIONS -> R.string.onboarding_missing_access
+        step == OnboardingStep.WAKE -> R.string.onboarding_missing_recording
+        else -> null
+    }
+    LaunchedEffect(form.passed, form.testing) {
+        if (!advanceOnPass || form.testing) return@LaunchedEffect
+        advanceOnPass = false
+        if (form.passed && step == OnboardingStep.BACKEND) index++
     }
     val update: ((AppSettings) -> AppSettings) -> Unit = { transform ->
         scope.launch { MarionetteApp.graph.settings.update { transform(it) } }
@@ -191,8 +208,13 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                             Spacer(Modifier.height(24.dp))
                             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(stringResource(R.string.onboarding_no_key_title), style = MaterialTheme.typography.titleMedium)
-                                    Text(stringResource(R.string.onboarding_no_key_body, agentName()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    val (noKeyTitle, noKeyBody) = when {
+                                        form.isGateway -> R.string.onboarding_no_gateway_title to R.string.onboarding_no_gateway_body
+                                        form.provider.keyUrl == null -> R.string.onboarding_no_server_title to R.string.onboarding_no_server_body
+                                        else -> R.string.onboarding_no_key_title to R.string.onboarding_no_key_body
+                                    }
+                                    Text(stringResource(noKeyTitle), style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(noKeyBody, agentName()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     TextButton(onClick = {
                                         later = true
                                         index++
@@ -239,10 +261,11 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                         }
                     }
                     OnboardingStep.DONE -> {
-                        Hero(R.string.onboarding_done_title, if (form.passed || settings.isBackendConfigured) R.string.onboarding_done_try else R.string.onboarding_done_body)
+                        Hero(R.string.onboarding_done_title, if (form.passed || settings.isBackendConfigured) R.string.onboarding_done_try else R.string.onboarding_done_later)
                         if (form.passed || settings.isBackendConfigured) {
                             Spacer(Modifier.height(24.dp))
-                            val answered = turns.any { it.status == TurnStatus.ANSWERED }
+                            val shownAt = remember { System.currentTimeMillis() }
+                            val answered = turns.any { it.status == TurnStatus.ANSWERED && it.id >= shownAt }
                             AnimatedContent(answered, Modifier.fillMaxWidth(), transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.85f)) togetherWith fadeOut() }, contentAlignment = Alignment.Center, label = "tried") { worked ->
                             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             if (worked) {
@@ -269,12 +292,23 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                 }
             }
         }
+        AnimatedVisibility(blocker != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            var shown by remember { mutableIntStateOf(R.string.onboarding_missing_name) }
+            blocker?.let { shown = it }
+            Text(
+                stringResource(shown),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp),
+            )
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AnimatedVisibility(index > 0, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
-                TextButton(onClick = { index-- }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.action_back)) }
+                TextButton(onClick = { index-- }, enabled = voice.phase != VoicePhase.ENROLLING, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.action_back)) }
             }
             Spacer(Modifier.weight(1f))
             Button(
@@ -284,17 +318,25 @@ fun OnboardingScreen(onDone: () -> Unit, backend: BackendViewModel = viewModel()
                             MarionetteApp.graph.settings.update { it.copy(onboarded = true) }
                             onDone()
                         }
+                    } else if (testAndContinue && !canContinue) {
+                        advanceOnPass = !form.testing
+                        backendActions.onTest()
                     } else {
                         index++
                     }
                 },
-                enabled = canContinue,
+                enabled = primaryEnabled,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.heightIn(min = 56.dp),
             ) {
                 val primaryLabel = when (step) {
                     OnboardingStep.WELCOME -> R.string.onboarding_start
                     OnboardingStep.DONE -> R.string.onboarding_finish
+                    OnboardingStep.BACKEND -> when {
+                        form.testing -> R.string.backend_test_cancel
+                        testAndContinue -> R.string.onboarding_test_continue
+                        else -> R.string.action_continue
+                    }
                     OnboardingStep.WAKE -> if (voice.templateCount > 0) R.string.action_continue else R.string.action_skip
                     else -> R.string.action_continue
                 }

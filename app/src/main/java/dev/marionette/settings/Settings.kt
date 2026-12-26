@@ -45,6 +45,8 @@ enum class TtsCloud(
 
 enum class TextSize(val scale: Float) { SMALL(0.9f), NORMAL(1f), LARGE(1.12f) }
 
+enum class OverlayStyle { MIST, FRAME }
+
 enum class SilenceButton { POWER, VOLUME_UP, VOLUME_DOWN }
 
 enum class ContextField { TIME, LOCATION, MOTION, BATTERY, AUDIO, SCREEN, NETWORK, ACTIVITY }
@@ -78,6 +80,8 @@ data class AppSettings(
     val quietEnd: Int = 480,
     val notificationTalk: Boolean = false,
     val wakeOverlay: Boolean = true,
+    val overlayStyle: OverlayStyle = OverlayStyle.MIST,
+    val overlayText: TextSize = TextSize.NORMAL,
     val wakeScreenOn: Boolean = true,
     val speakerEnd: Boolean = true,
     val sttEngine: SttEngine = SttEngine.ANDROID_ON_DEVICE,
@@ -114,11 +118,11 @@ data class AppSettings(
     val sttCleanup: Boolean = false,
     val headerFade: Boolean = true,
     val settingsInHeader: Boolean = false,
-    val newChatInHeader: Boolean = false,
+    val newChatInHeader: Boolean = true,
     val modelInHeader: Boolean = false,
     val collapsedChatSections: Set<String> = emptySet(),
     val notifyReplies: Boolean = true,
-    val speakUpdates: Boolean = true,
+    val speakAllUpdates: Boolean = false,
     val hapticTouch: Boolean = true,
     val hapticMessages: Boolean = true,
     val hapticVoice: Boolean = true,
@@ -147,6 +151,7 @@ data class AppSettings(
     val backend: BackendConfig get() = BackendConfig(provider, baseUrl, model, apiKey, Thinking.of(thinking), agentModel)
     val ttsKey: String get() = key(Credential.of(ttsCloud.provider))
     val cloudSpeech: Boolean get() = ttsEngine == TtsEngine.CLOUD && ttsKey.isNotBlank()
+    val effectiveSttModel: String get() = sttModel.takeIf { it in sttCloud.models } ?: sttCloud.models.first()
 
     fun conversationExpired(idleMillis: Long): Boolean =
         !continueConversation && idleMillis > conversationMinutes * 60_000L

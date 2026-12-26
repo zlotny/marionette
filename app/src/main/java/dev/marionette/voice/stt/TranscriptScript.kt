@@ -8,9 +8,14 @@ object TranscriptScript {
     fun foreign(text: String, languages: List<String>): Boolean {
         val allowed = languages.map { it.ifBlank { Locale.getDefault().toLanguageTag() } }.flatMap(::scripts).toSet()
         if (allowed.isEmpty()) return false
-        return text.codePoints().anyMatch { cp ->
-            Character.isLetter(cp) && UScript.getScript(cp).let { it != UScript.COMMON && it != UScript.INHERITED && it !in allowed }
+        var letters = 0
+        var foreign = 0
+        text.codePoints().forEach { cp ->
+            if (!Character.isLetter(cp)) return@forEach
+            letters++
+            if (UScript.getScript(cp).let { it != UScript.COMMON && it != UScript.INHERITED && it !in allowed }) foreign++
         }
+        return foreign * 2 > letters
     }
 
     private fun scripts(language: String): List<Int> = when (val script = ULocale.addLikelySubtags(ULocale.forLanguageTag(language)).script) {

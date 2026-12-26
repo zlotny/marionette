@@ -77,13 +77,9 @@ private fun select(
     return Selection.Found(listOf(matches.first()))
 }
 
-private fun listenerOrError(): Pair<MarionetteNotificationListener?, JsonObject?> {
-    val listener = MarionetteNotificationListener.instance
-    return if (listener == null) {
-        null to ToolResults.error("missing_permission", "Notification access is off. Ask the user to enable it in Marionette settings.")
-    } else {
-        listener to null
-    }
+private suspend fun listenerOrError(context: android.content.Context): Pair<MarionetteNotificationListener?, JsonObject?> {
+    val listener = Access.listener(context)
+    return if (listener == null) null to Access.listenerMissing(context) else listener to null
 }
 
 class ReadNotificationsTool : Tool {
@@ -103,7 +99,7 @@ class ReadNotificationsTool : Tool {
     override fun summary(args: JsonObject) = args.string("app").orEmpty()
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
-        val (listener, error) = listenerOrError()
+        val (listener, error) = listenerOrError(ctx.context)
         if (listener == null) return error!!
         val pm = ctx.context.packageManager
         val appFilter = args.string("app")?.takeIf { it.isNotBlank() }?.let { query ->
@@ -175,7 +171,7 @@ class ReplyNotificationTool : Tool {
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
 
     override suspend fun resolve(args: JsonObject, ctx: ToolContext): Resolution {
-        val (listener, error) = listenerOrError()
+        val (listener, error) = listenerOrError(ctx.context)
         if (listener == null) return Resolution.Failed(error!!)
         if (args.string("text").isNullOrBlank()) return Resolution.Failed(ToolResults.error("bad_arguments", "text is required."))
         return when (val selection = select(listener, args, ctx, maxRank = 2) { it.replyAction != null }) {
@@ -267,7 +263,7 @@ class NotificationActionTool : Tool {
         res.getString(R.string.confirm_notification_button, args.string(CONFIRM_BUTTON).orEmpty(), args.string(CONFIRM_APP).orEmpty())
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
-        val (listener, error) = listenerOrError()
+        val (listener, error) = listenerOrError(ctx.context)
         if (listener == null) return error!!
         val wanted = args.string("action")?.takeIf { it.isNotBlank() }
         val all = args.boolean("all") == true
@@ -337,7 +333,7 @@ class DismissNotificationTool : Tool {
     override fun endsTurn(args: JsonObject, result: JsonObject) = result.isDone()
 
     override suspend fun execute(args: JsonObject, ctx: ToolContext): JsonObject {
-        val (listener, error) = listenerOrError()
+        val (listener, error) = listenerOrError(ctx.context)
         if (listener == null) return error!!
         if (args.string("id") == "all" || (args.boolean("all") == true && args.string("app") == null && args.string("from") == null)) {
             val blocked = ctx.blockedPackages()
@@ -345,6 +341,7 @@ class DismissNotificationTool : Tool {
                 InstalledApps.match(InstalledApps.list(ctx.context.packageManager), query).map { it.packageName }.toSet().ifEmpty { setOf(query) }
             }.orEmpty()
             val clearable = listener.activeNotifications.orEmpty().filter { it.isClearable && it.packageName !in blocked && it.packageName !in kept }
+            if (clearable.isEmpty()) return ToolResults.error("nothing_to_dismiss", "No notification matched, so nothing was dismissed.")
             clearable.forEach { listener.cancelNotification(it.key) }
             return ToolResults.ok("status" to "dismissed", "count" to clearable.size, "kept_app" to args.string("keep_app")?.takeIf { kept.isNotEmpty() })
         }

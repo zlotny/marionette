@@ -11,6 +11,8 @@ import dev.marionette.llm.LinkException
 import dev.marionette.llm.LinkResult
 import dev.marionette.llm.OpenClawGateway
 import dev.marionette.llm.OpenClawLink
+import dev.marionette.labs.Labs
+import dev.marionette.settings.AppSettings
 import dev.marionette.settings.SettingsStore
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -30,6 +32,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import org.json.JSONObject
+
+enum class UpdateChannel { NOTIFICATION, VOICE, CHAT }
 
 data class AgentUpdate(val chatId: String, val text: String, val runId: String, val receivedAt: Long)
 
@@ -55,7 +60,26 @@ class AgentInbox(
     private val lock = Mutex()
     private var ledger: Ledger? = null
 
+    @Volatile var linked = false
+        private set
+
+    val rest = LinkRest(context, scope) { (listOf(conversation.current.value) + conversation.chats.value).maxOf { if (it.turns.isEmpty()) 0L else it.updated } }
+
+    private fun link(s: AppSettings): Link? =
+        if (s.liveProgress) Link(s.baseUrl, s.gatewayDeviceKey, s.gatewayDeviceToken, OpenClawGateway.agentName(s.model)) else null
+
+    private val users = combine(conversation.current, conversation.chats) { current, chats ->
+        val now = System.currentTimeMillis()
+        (listOf(current) + chats).filter { it.turns.isNotEmpty() && now - it.updated < WATCH_MILLIS }.map { Agent.sessionUser(it) }.toSet()
+    }.distinctUntilChanged()
+
+    private fun keepToken(paired: LinkResult.Paired) {
+        if (paired.token != settings.current.gatewayDeviceToken) scope.launch { settings.update { it.copy(gatewayDeviceToken = paired.token) } }
+    }
+
     fun start() {
+        rest.start()
+        Labs.source("link") { JSONObject().put("linked", linked).put("resting", rest.resting.value) }
         runCatching {
             context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
@@ -64,9 +88,7 @@ class AgentInbox(
             })
         }.onFailure { Logger.w("Agent inbox network callback failed", it) }
         scope.launch(Dispatchers.IO) {
-            settings.settings
-                .map { s -> if (s.liveProgress) Link(s.baseUrl, s.gatewayDeviceKey, s.gatewayDeviceToken, OpenClawGateway.agentName(s.model)) else null }
-                .distinctUntilChanged { a, b -> a?.copy(token = "") == b?.copy(token = "") }
+            combine(settings.settings.map(::link).distinctUntilChanged { a, b -> a?.copy(token = "") == b?.copy(token = "") }, rest.resting) { link, resting -> link.takeUnless { resting } }
                 .collectLatest { link -> if (link != null) keepLinked(link) }
         }
     }
@@ -78,27 +100,28 @@ class AgentInbox(
     }
 
     fun notifyOnly(update: AgentUpdate) {
-        if (!take(update)) return
-        val chat = (listOf(conversation.current.value) + conversation.chats.value).firstOrNull { it.id == update.chatId } ?: return
-        notices.update(chat, update.text)
+        if (take(update)) notify(update)
+    }
+
+    private fun notify(update: AgentUpdate) {
+        val current = conversation.current.value
+        val chat = (listOf(current) + conversation.chats.value).firstOrNull { it.id == update.chatId } ?: return
+        notices.update(chat, update.text, onScreen = chat.id == current.id)
     }
 
     private suspend fun keepLinked(link: Link) {
         val identity = DeviceIdentity.parse(link.key) ?: return
         loadLedger()
         var backoff = MIN_RETRY_MILLIS
-        val users = combine(conversation.current, conversation.chats) { current, chats ->
-            val now = System.currentTimeMillis()
-            (listOf(current) + chats).filter { it.turns.isNotEmpty() && now - it.updated < WATCH_MILLIS }.map { Agent.sessionUser(it) }.toSet()
-        }.distinctUntilChanged()
         while (true) {
             try {
                 OpenClawLink.inbox(
                     link.baseUrl, identity, settings.current.gatewayDeviceToken.ifBlank { link.token }, link.agentId, users,
                     onReady = { paired ->
                         backoff = MIN_RETRY_MILLIS
+                        linked = true
                         Logger.i("Agent inbox linked")
-                        if (paired.token != settings.current.gatewayDeviceToken) scope.launch { settings.update { it.copy(gatewayDeviceToken = paired.token) } }
+                        keepToken(paired)
                     },
                     onReply = ::receive,
                 )
@@ -107,6 +130,8 @@ class AgentInbox(
                 Logger.w("Agent inbox dropped", e)
                 val result = (e as? LinkException)?.result
                 if (result is LinkResult.PairingRequired || result is LinkResult.TokenOutdated) backoff = MAX_RETRY_MILLIS
+            } finally {
+                linked = false
             }
             online.tryReceive()
             withTimeoutOrNull(backoff) { online.receive() }
@@ -125,11 +150,26 @@ class AgentInbox(
             saveLedger()
             now - reply.at < SPEAK_WITHIN_MILLIS
         }
-        Logger.content("Agent update for chat $chatId", reply.text)
-        conversation.receive(chatId, session, Turn(reply.at, "", TurnSource.AGENT, reply = reply.text, status = TurnStatus.ANSWERED))
-        val update = AgentUpdate(chatId, reply.text, reply.runId, now)
-        _pending.update { it + update }
-        if (!fresh || !speaker || !settings.current.speakUpdates) notifyOnly(update)
+        deliver(chatId, session, reply.text, reply.runId, reply.at, fresh)
+    }
+
+    fun deliver(chatId: String, session: Int, reply: String, runId: String, at: Long = System.currentTimeMillis(), fresh: Boolean = true) {
+        val (channel, text) = channelOf(reply, settings.current.speakAllUpdates)
+        if (text.isEmpty()) return
+        Logger.content("Agent update for chat $chatId, $channel", text)
+        conversation.receive(chatId, session, Turn(at, "", TurnSource.AGENT, reply = text, status = TurnStatus.ANSWERED))
+        val update = AgentUpdate(chatId, text, runId, System.currentTimeMillis())
+        when {
+            channel == UpdateChannel.CHAT -> Unit
+            channel == UpdateChannel.VOICE && fresh && speaker -> _pending.update { it + update }
+            else -> notify(update)
+        }
+    }
+
+    fun announce(chat: Chat, turn: Turn) {
+        if (turn.reply.isBlank()) return
+        val update = AgentUpdate(chat.id, turn.reply, "turn-${turn.id}", System.currentTimeMillis())
+        if (speaker) _pending.update { it + update } else notify(update)
     }
 
     private suspend fun loadLedger() = lock.withLock {
@@ -157,6 +197,20 @@ class AgentInbox(
         private const val MAX_RETRY_MILLIS = 300_000L
         private const val WATCH_MILLIS = 24 * 60 * 60_000L
         const val SPEAK_WITHIN_MILLIS = 15 * 60_000L
+
+        const val VOICE_TAG = "[[voice]]"
+        const val CHAT_TAG = "[[chat]]"
+        private val CHANNEL_TAG = Regex("(?i)\\[\\[(voice|chat|notification)]]")
+
+        fun channelOf(reply: String, speakAll: Boolean): Pair<UpdateChannel, String> {
+            val channel = when (CHANNEL_TAG.find(reply)?.groupValues?.get(1)?.lowercase()) {
+                "voice" -> UpdateChannel.VOICE
+                "chat" -> UpdateChannel.CHAT
+                "notification" -> UpdateChannel.NOTIFICATION
+                else -> if (speakAll) UpdateChannel.VOICE else UpdateChannel.NOTIFICATION
+            }
+            return channel to reply.replace(CHANNEL_TAG, "").trim()
+        }
 
         fun parseUser(user: String): Pair<String, Int>? {
             if (!user.startsWith(USER_PREFIX)) return null

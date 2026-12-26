@@ -22,6 +22,7 @@ enum class Earcon(val notes: List<Pair<Double, Int>>, val gain: Double = 0.32, v
     WAITING(listOf(349.23 to 260, 349.23 to 260), gain = 0.07, attackMillis = 90.0),
     DONE(listOf(987.77 to 110, 659.25 to 220), gain = 0.6),
     ERROR(listOf(392.0 to 160, 311.13 to 280), gain = 0.6),
+    CLOSE(listOf(587.33 to 90, 493.88 to 200), gain = 0.4, attackMillis = 20.0),
     NOTICE(listOf(783.99 to 120, 1046.5 to 120, 1318.51 to 260), gain = 0.6),
 }
 

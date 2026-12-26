@@ -1,12 +1,12 @@
 package dev.marionette.voice.stt
 
+import dev.marionette.core.EngineFailures
 import dev.marionette.core.Http
 import dev.marionette.core.await
 import dev.marionette.core.parseObject
 import dev.marionette.core.string
 import dev.marionette.llm.toLlmException
 import dev.marionette.voice.AudioSpec
-import dev.marionette.core.LinkSpeed
 import dev.marionette.core.Logger
 import dev.marionette.settings.Languages
 import kotlinx.coroutines.CancellationException
@@ -92,12 +92,6 @@ class OpenAiSpeechToText(
         val opus = withContext(Dispatchers.IO) { if (model !in wavOnly) OpusOgg.encode(pcm, cacheDir) else null }
         if (extraLanguages.isEmpty()) return request(pcm, opus, language, hint = null)
         val languages = listOf(language) + extraLanguages
-        if (LinkSpeed.measuredSlow()) {
-            val text = request(pcm, opus, language = "", hint = hint(languages))
-            if (!TranscriptScript.foreign(text, languages)) return text
-            Logger.i("Cloud STT returned another script, retrying in $language")
-            return request(pcm, opus, language, hint = null)
-        }
         return supervisorScope {
             val plain = async { request(pcm, opus, language, hint = null) }
             val text = try {
@@ -159,11 +153,8 @@ class OpenAiSpeechToText(
             .header("Authorization", "Bearer ${apiKey()}")
             .post(body)
             .build()
-        val started = System.currentTimeMillis()
         Http.speech.newCall(request).await().use { response ->
-            response.header("openai-processing-ms")?.toLongOrNull()?.let { processing ->
-                LinkSpeed.record(body.contentLength().toInt(), System.currentTimeMillis() - started - processing)
-            }
+            if (!(opus != null && (response.code == 400 || response.code == 415))) EngineFailures.stt(response.code.takeIf { !response.isSuccessful })
             if (!response.isSuccessful) {
                 val error = response.toLlmException()
                 if (opus != null && (response.code == 400 || response.code == 415) && FORMAT_ERROR.containsMatchIn(error.message.orEmpty())) throw OpusRejected()

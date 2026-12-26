@@ -3,6 +3,7 @@ package dev.marionette.voice.wake
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import ai.onnxruntime.TensorInfo
 import android.content.res.AssetManager
 import dev.marionette.core.Logger
 import java.nio.ByteBuffer
@@ -17,7 +18,7 @@ class SpeechEmbedder(assets: AssetManager) : AutoCloseable {
         runCatching { addXnnpack(mapOf("intra_op_num_threads" to "1")) }.onFailure { Logger.w("XNNPACK unavailable", it) }
     }
     private val melSession = env.createSession(assets.open("oww/melspectrogram.onnx").readBytes(), options)
-    private val embeddingSession = env.createSession(assets.open("oww/embedding_model.onnx").readBytes(), options)
+    private val embeddingSession = env.createSession(assets.open("wake/embedding_stream.onnx").readBytes(), options)
 
     @Synchronized
     fun mel(samples: FloatArray): List<FloatArray> {
@@ -35,9 +36,9 @@ class SpeechEmbedder(assets: AssetManager) : AutoCloseable {
     private var hopShape = longArrayOf()
 
     @Synchronized
-    fun melTail(samples: FloatArray, keep: Int, frame: () -> FloatArray, sink: (FloatArray) -> Unit) {
+    fun melTail(samples: FloatArray, tail: List<FloatArray>) {
         val input = hopInput?.takeIf { it.capacity() == samples.size }
-            ?: ByteBuffer.allocateDirect(samples.size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer().also {
+            ?: floats(samples.size).also {
                 hopInput = it
                 hopShape = longArrayOf(1, samples.size.toLong())
             }
@@ -49,52 +50,51 @@ class SpeechEmbedder(assets: AssetManager) : AutoCloseable {
                 val output = result[0] as OnnxTensor
                 val frames = output.info.shape[2].toInt()
                 val buffer = output.floatBuffer
-                val skip = (frames - keep).coerceAtLeast(0)
-                buffer.position(skip * MEL_BINS)
-                repeat(frames - skip) {
-                    val target = frame()
-                    for (i in 0 until MEL_BINS) target[i] = buffer.get() / 10f + 2f
-                    sink(target)
+                buffer.position((frames - tail.size) * MEL_BINS)
+                tail.forEach { target -> for (i in 0 until MEL_BINS) target[i] = buffer.get() / 10f + 2f }
+            }
+        }
+    }
+
+    private val stateShapes = embeddingSession.inputInfo.filterKeys { it != INPUT }.mapValues { (it.value.info as TensorInfo).shape }
+
+    inner class Stream {
+        private val input = floats(STRIDE * MEL_BINS)
+        private val states = stateShapes.mapValues { (_, shape) -> floats(shape.fold(1L) { size, side -> size * side }.toInt()) }
+
+        fun reset() {
+            states.values.forEach { state -> for (i in 0 until state.capacity()) state.put(i, 0f) }
+        }
+
+        fun push(frames: List<FloatArray>): FloatArray = synchronized(this@SpeechEmbedder) {
+            input.clear()
+            frames.forEach { input.put(it) }
+            input.rewind()
+            val tensors = HashMap<String, OnnxTensor>()
+            try {
+                tensors[INPUT] = OnnxTensor.createTensor(env, input, INPUT_SHAPE)
+                states.forEach { (name, state) -> tensors[name] = OnnxTensor.createTensor(env, state, stateShapes.getValue(name)) }
+                embeddingSession.run(tensors).use { result ->
+                    val embedding = FloatArray(DIM)
+                    (result[0] as OnnxTensor).floatBuffer.get(embedding)
+                    states.forEach { (name, state) ->
+                        state.clear()
+                        state.put((result.get("${name}_out").get() as OnnxTensor).floatBuffer)
+                        state.rewind()
+                    }
+                    normalize(embedding)
                 }
-            }
-        }
-    }
-
-    @Synchronized
-    fun embed(windows: List<List<FloatArray>>): List<FloatArray> {
-        if (windows.isEmpty()) return emptyList()
-        val data = FloatBuffer.allocate(windows.size * WINDOW * MEL_BINS)
-        windows.forEach { window -> window.forEach { data.put(it) } }
-        data.rewind()
-        val shape = longArrayOf(windows.size.toLong(), WINDOW.toLong(), MEL_BINS.toLong(), 1)
-        OnnxTensor.createTensor(env, data, shape).use { input ->
-            embeddingSession.run(mapOf("input_1" to input)).use { result ->
-                val buffer = (result[0] as OnnxTensor).floatBuffer
-                return List(windows.size) { normalize(FloatArray(DIM) { buffer.get() }) }
-            }
-        }
-    }
-
-    private val window = ByteBuffer.allocateDirect(WINDOW * MEL_BINS * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
-    private val windowShape = longArrayOf(1, WINDOW.toLong(), MEL_BINS.toLong(), 1)
-
-    @Synchronized
-    fun embedWindow(frames: Collection<FloatArray>): FloatArray {
-        window.clear()
-        frames.forEach { window.put(it) }
-        window.rewind()
-        OnnxTensor.createTensor(env, window, windowShape).use { input ->
-            embeddingSession.run(mapOf("input_1" to input)).use { result ->
-                val buffer = (result[0] as OnnxTensor).floatBuffer
-                return normalize(FloatArray(DIM) { buffer.get() })
+            } finally {
+                tensors.values.forEach { it.close() }
             }
         }
     }
 
     fun embeddings(samples: FloatArray): List<FloatArray> {
-        val frames = mel(samples)
-        val windows = (0..frames.size - WINDOW step STRIDE).map { frames.subList(it, it + WINDOW) }
-        return embed(windows)
+        val frames = List(WARM_FRAMES - WINDOW) { FloatArray(MEL_BINS) } + mel(samples)
+        if (frames.size < WARM_FRAMES) return emptyList()
+        val stream = Stream()
+        return (0..frames.size - STRIDE step STRIDE).map { stream.push(frames.subList(it, it + STRIDE)) }.drop(WARM_HOPS - 1)
     }
 
     @Synchronized
@@ -107,8 +107,15 @@ class SpeechEmbedder(assets: AssetManager) : AutoCloseable {
         const val MEL_BINS = 32
         const val WINDOW = 76
         const val STRIDE = 8
+        const val WARM_HOPS = (WINDOW + STRIDE - 1) / STRIDE
+        private const val WARM_FRAMES = WARM_HOPS * STRIDE
+        private const val INPUT = "input_1"
+        private val INPUT_SHAPE = longArrayOf(1, STRIDE.toLong(), MEL_BINS.toLong(), 1)
         const val DIM = 96
         const val STEP_SECONDS = 0.08f
+
+        private fun floats(size: Int): FloatBuffer =
+            ByteBuffer.allocateDirect(size * Float.SIZE_BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
         fun normalize(v: FloatArray): FloatArray {
             var sum = 0f

@@ -20,11 +20,14 @@ sealed interface GatewayCheck {
     data object NotGateway : GatewayCheck
     data object RateLimited : GatewayCheck
     data class Unreachable(val message: String) : GatewayCheck
+    data class Unhealthy(val status: Int) : GatewayCheck
+    data class Insecure(val message: String) : GatewayCheck
     data class Failed(val message: String) : GatewayCheck
 }
 
 object OpenClawGateway {
     const val DEFAULT_AGENT = "openclaw/default"
+    const val EMPTY_REPLY = "No response from OpenClaw."
     const val ENABLE_COMMAND = "openclaw config set gateway.http.endpoints.chatCompletions.enabled true"
     private const val ALIAS = "openclaw"
     private const val AGENT_PREFIX = "openclaw/"
@@ -62,9 +65,10 @@ object OpenClawGateway {
 
     suspend fun check(baseUrl: String, secret: String, client: OkHttpClient = Http.client): GatewayCheck = withContext(Dispatchers.IO) {
         runCatching {
-            val health = client.newCall(Request.Builder().url("${root(baseUrl)}/health").get().build()).await().use {
-                isGatewayHealth(it.code, it.body.string())
+            val (status, health) = client.newCall(Request.Builder().url("${root(baseUrl)}/health").get().build()).await().use {
+                it.code to isGatewayHealth(it.code, it.body.string())
             }
+            if (status >= 500) return@runCatching GatewayCheck.Unhealthy(status)
             if (!health) return@runCatching GatewayCheck.NotGateway
             val request = Request.Builder().url("${baseUrl.trimEnd('/')}/models").get()
             if (secret.isNotBlank()) request.header("Authorization", "Bearer $secret")
@@ -73,6 +77,7 @@ object OpenClawGateway {
             }
         }.getOrElse { error ->
             when (error) {
+                is javax.net.ssl.SSLException -> GatewayCheck.Insecure(error.message ?: error.javaClass.simpleName)
                 is java.io.IOException -> GatewayCheck.Unreachable(error.message ?: error.javaClass.simpleName)
                 is IllegalArgumentException -> GatewayCheck.Unreachable(error.message ?: "invalid address")
                 else -> GatewayCheck.Failed(error.message ?: error.javaClass.simpleName)

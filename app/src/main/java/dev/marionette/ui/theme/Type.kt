@@ -1,6 +1,7 @@
 package dev.marionette.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
@@ -26,3 +27,14 @@ val MarionetteTypography = Base.copy(
     titleLarge = Base.titleLarge.copy(fontFamily = Geist, fontWeight = FontWeight.Medium),
     bodyLarge = Base.bodyLarge.copy(lineHeight = 26.sp),
 )
+
+fun Typography.scaled(scale: Float): Typography {
+    if (scale == 1f) return this
+    fun TextStyle.scaled() = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
+    return copy(
+        bodyLarge = bodyLarge.scaled(), bodyMedium = bodyMedium.scaled(), bodySmall = bodySmall.scaled(),
+        titleLarge = titleLarge.scaled(), titleMedium = titleMedium.scaled(), titleSmall = titleSmall.scaled(),
+        labelLarge = labelLarge.scaled(), labelMedium = labelMedium.scaled(), labelSmall = labelSmall.scaled(),
+        headlineSmall = headlineSmall.scaled(), headlineMedium = headlineMedium.scaled(), headlineLarge = headlineLarge.scaled(),
+    )
+}

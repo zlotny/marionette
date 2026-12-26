@@ -25,7 +25,7 @@ data class Suggestions(val replies: List<String>) {
     }
 }
 
-class AskUserTool : Tool {
+class AskChoiceTool : Tool {
     override val name = NAME
     override val readOnly = true
     override val textOnly = true
@@ -56,7 +56,9 @@ class AskUserTool : Tool {
     }
 
     companion object {
-        const val NAME = "ask_user"
+        const val NAME = "ask_choice"
+        private const val LEGACY_NAME = "ask_user"
+        val NAMES = setOf(NAME, LEGACY_NAME)
         private const val MIN_OPTIONS = 2
         private const val MAX_OPTIONS = 6
     }
@@ -93,7 +95,7 @@ class SuggestRepliesTool : Tool {
     }
 }
 
-val TEXT_INLINE_TOOLS = setOf(AskUserTool.NAME, SuggestRepliesTool.NAME) + CARD_TOOLS
+val TEXT_INLINE_TOOLS = setOf(AskChoiceTool.NAME, SuggestRepliesTool.NAME) + CARD_TOOLS
 val INLINE_TOOLS = TEXT_INLINE_TOOLS + ShowInChatTool.NAME
 
 private fun JsonObject.flag(key: String): Boolean = boolean(key) == true

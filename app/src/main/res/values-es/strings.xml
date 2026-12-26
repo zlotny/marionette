@@ -18,21 +18,31 @@
     <string name="confirm_add_contact_info">¿Añado %1$s a %2$s?</string>
     <string name="confirm_notification_button">¿Pulso \"%1$s\" en %2$s?</string>
     <string name="error_backend_auth">Tu agente ha rechazado la clave. Revísala en Ajustes, Modelo y conexión.</string>
-    <string name="error_backend_rate_limit">Tu agente está saturado. Inténtalo de nuevo en un momento.</string>
+    <string name="error_backend_rate_limit">Tu agente limita cuántas peticiones puedes enviar. Inténtalo de nuevo en un momento.</string>
     <string name="error_backend">Tu agente no ha podido responder. Inténtalo de nuevo.</string>
+    <string name="error_backend_credit">La cuenta de tu agente no tiene saldo. Añade saldo en tu proveedor. Hasta entonces no puedo responder.</string>
+    <string name="error_backend_model">El modelo no está disponible. Elige otro en los ajustes de Marionette, Modelo y conexión.</string>
+    <string name="error_backend_too_large">La petición es demasiado grande para tu agente. Quita adjuntos o acórtala.</string>
+    <string name="error_backend_server">El servidor de tu agente tiene un problema. Inténtalo de nuevo en unos minutos.</string>
+    <string name="error_backend_bad_request">Tu agente no ha aceptado la petición.</string>
     <string name="error_generic">Algo ha fallado. Inténtalo de nuevo.</string>
     <string name="error_mic_permission">Hace falta permiso para el micrófono.</string>
     <string name="error_mic_unavailable">El micrófono no está disponible.</string>
     <string name="voice_error_spoken">Lo siento, ha fallado. Inténtalo otra vez.</string>
-    <string name="error_backend_rate_limit_wait">Tu agente está saturado. Inténtalo de nuevo en %1$d segundos.</string>
+    <string name="error_backend_rate_limit_wait">Tu agente limita cuántas peticiones puedes enviar. Inténtalo de nuevo en %1$d segundos.</string>
+    <string name="error_backend_rate_limit_minutes">Tu agente limita cuántas peticiones puedes enviar. Inténtalo de nuevo en %1$d minutos.</string>
+    <string name="error_backend_forbidden">Tu agente no permite esta petición. Revisa los permisos de tu clave o de tu cuenta.</string>
+    <string name="error_backend_context">La conversación es demasiado larga para el modelo. Empieza un chat nuevo.</string>
+    <string name="error_backend_not_found">Tu agente no reconoce esa dirección. Revisa la dirección del servidor en Ajustes, Modelo y conexión.</string>
     <string name="voice_error_check_chat">Ha fallado. Dilo otra vez o abre la app para ver por qué.</string>
-    <string name="home_error_detail">Detalles: %1$s</string>
 
     <string name="notification_listening">Escuchando…</string>
     <string name="notification_thinking">Pensando…</string>
+    <string name="notification_transcribing">Transcribiendo…</string>
     <string name="notification_speaking">Hablando</string>
     <string name="notification_enrolling">Aprendiendo tu frase de activación</string>
     <string name="notification_waiting_wake">Di tu frase de activación</string>
+    <string name="notification_mic_taken">Micrófono en uso por otra app</string>
     <string name="notification_waiting">En espera</string>
     <string name="action_talk">Hablar</string>
     <string name="action_stop">Parar</string>
@@ -94,13 +104,39 @@
     <string name="confirm_yes">Sí</string>
     <string name="confirm_no">No</string>
     <string name="status_voice_off">Voz apagada</string>
-    <string name="home_greeting">Hola</string>
+    <string name="greeting_morning">Buenos días</string>
+    <string name="greeting_afternoon">Buenas tardes</string>
+    <string name="greeting_evening">Buenas tardes</string>
+    <string name="greeting_night">Buenas noches</string>
+    <string name="suggestion_tomorrow">¿Qué tengo mañana?</string>
+    <string name="home_resume">Seguir con: %1$s</string>
+    <string name="home_resume_unread">Respuesta nueva: %1$s</string>
+    <string name="notice_battery">Te queda un %1$d %% de batería</string>
+    <string name="notice_timer">El temporizador acaba en %1$s</string>
+    <string name="notice_event">%1$s a las %2$s, en %3$s</string>
+    <string name="notice_alarm">Próxima alarma a las %1$s</string>
     <string name="home_subtitle">¿Qué hago por ti?</string>
     <string name="suggestion_timer">Pon un temporizador de 10 minutos</string>
     <string name="suggestion_alarm">Despiértame a las 7:30</string>
     <string name="home_thinking">Pensando…</string>
-    <string name="home_thinking_for">Pensando… %1$d s</string>
+    <string name="home_phase_for">%1$s %2$d s</string>
+    <string name="home_sending">Enviando…</string>
+    <string name="home_retrying">Reenviando…</string>
+    <string name="home_reconnecting">Reconectando…</string>
+    <string name="home_waiting_offline">Sin conexión. Sigo en cuanto vuelva.</string>
+    <string name="home_waiting_agent">Tu agente no responde todavía. Lo sigo intentando.</string>
+    <string name="home_queued">En cola, para cuando acabe esto</string>
+    <string name="home_expired">Sin terminar: la conexión tardó demasiado en volver</string>
+    <string name="home_continue">Continuar</string>
+    <string name="home_withdraw">Cancelar este mensaje</string>
+    <string name="home_details">Detalles</string>
+    <string name="voice_reconnecting">Se ha cortado la conexión. Sigo en cuanto vuelva.</string>
+    <string name="voice_will_continue">Sigue sin haber conexión. Continúo en cuanto vuelva y te digo la respuesta.</string>
+    <string name="step_cut">Interrumpido</string>
+    <string name="home_waiting_answer">Esperando tu respuesta…</string>
     <string name="home_cancelled">Detenido</string>
+    <string name="home_cancelled_voice">Parado por una petición de voz</string>
+    <string name="home_cancelled_closed">Interrumpido: la app se detuvo antes de la respuesta</string>
     <string name="home_input_hint">Pregunta a %1$s</string>
     <string name="home_stop">Parar</string>
     <string name="home_send">Enviar</string>
@@ -110,11 +146,14 @@
     <string name="home_cancel">Cancelar</string>
 
     <string name="backend_base_url">URL base</string>
+    <string name="backend_base_url_example">p. ej. http://192.168.1.20:11434/v1</string>
+    <string name="backend_base_url_example_gateway">p. ej. http://192.168.1.20:18789/v1</string>
     <string name="backend_api_key">Clave de API</string>
     <string name="backend_api_key_optional">Clave de API (opcional)</string>
     <string name="backend_model">Modelo</string>
     <string name="backend_load_models">Cargar modelos</string>
-    <string name="backend_testing">Probando…</string>
+    <string name="backend_test_cancel">Probando… toca para cancelar</string>
+    <string name="backend_test_timeout">Sin respuesta completa en %1$d segundos. El servidor o el modelo va lento o no responde. Vuelve a probar.</string>
     <string name="backend_test">Probar conexión</string>
     <string name="backend_test_passed">La conexión funciona</string>
     <string name="backend_test_passed_detail">El modelo ha usado una herramienta en %1$.1f s.</string>
@@ -141,7 +180,6 @@
     <string name="onboarding_welcome_body">Tu asistente manos libres. Di tu frase de activación, pide lo que necesites y tu agente maneja el móvil por ti. Empieza sencillo y mejora a medida que lo entrenas.</string>
     <string name="onboarding_backend_title">Conecta %1$s</string>
     <string name="onboarding_done_title">Todo listo</string>
-    <string name="onboarding_done_body">Toca el micrófono o di tu frase de activación para empezar. Cuanto más lo uses y lo corrijas, mejor funcionará.</string>
     <string name="onboarding_start">Empezar</string>
     <string name="onboarding_finish">Hablar con %1$s</string>
 
@@ -150,6 +188,7 @@
     <string name="tool_share_text">Compartir</string>
     <string name="tool_show_in_chat">Mostrar en el chat</string>
     <string name="tool_new_conversation">Conversación nueva</string>
+    <string name="tool_end_conversation">Terminar la conversación</string>
     <string name="tool_open_settings">Ajustes</string>
     <string name="tool_notification_action">Notificación</string>
     <string name="tool_dismiss_notification">Descartar</string>
@@ -167,7 +206,7 @@
     <string name="access_notifications">Notificaciones</string>
     <string name="access_notifications_body">Mostrar cuándo %1$s escucha y avisarte cuando te necesita.</string>
     <string name="access_assistant">Asistente predeterminado</string>
-    <string name="access_assistant_body">Llamar a %1$s con el gesto de asistente, el botón de encendido o los auriculares.</string>
+    <string name="access_assistant_body">Llamar a %1$s con el gesto de asistente, el botón de encendido o los auriculares. %1$s sustituye ahí a Google Assistant o Gemini.</string>
     <string name="access_battery">Batería sin restricciones</string>
     <string name="access_battery_body">Seguir escuchando con la pantalla apagada.</string>
     <string name="access_location">Ubicación</string>
@@ -202,7 +241,6 @@
     <string name="permissions_summary_all">Todo permitido</string>
     <string name="permissions_summary_missing">%1$d de %2$d permitidos</string>
     <string name="permissions_intro">%1$s usa cada acceso solo durante una petición tuya. Los accesos opcionales activan más herramientas.</string>
-    <string name="home_banner_missing">%1$s necesita más acceso para funcionar manos libres.</string>
     <string name="home_banner_fix">Revisar</string>
 
     <string name="action_cancel">Cancelar</string>
@@ -267,7 +305,8 @@
     <string name="activations_near">Casi activación</string>
     <string name="activations_privacy">Estas grabaciones se quedan en tu móvil. Solo se guardan las últimas.</string>
     <string name="quiet_hours">Horas de silencio</string>
-    <string name="quiet_hours_body">El micrófono se cierra de %1$s a %2$s para ahorrar batería. La notificación, el gesto de asistente y el botón de los auriculares siguen funcionando.</string>
+    <string name="quiet_hours_body">El micrófono se cierra de %1$s a %2$s para ahorrar batería. La notificación, el gesto de asistente y el botón de los auriculares siguen funcionando. Si llamas a %3$s a mano, la frase de activación vuelve a funcionar %4$d minutos.</string>
+    <string name="quiet_hours_same">Desde y Hasta son la misma hora, así que el micrófono nunca se cierra. Elige dos horas distintas.</string>
     <string name="quiet_hours_off_body">Cierra el micrófono por la noche para ahorrar batería.</string>
     <string name="quiet_hours_start">Desde</string>
     <string name="quiet_hours_end">Hasta</string>
@@ -308,7 +347,7 @@
     <string name="stop_phrase_hint">Por ejemplo: %1$s, para</string>
     <string name="stop_recordings">%1$d grabaciones. Toca para añadir más.</string>
     <string name="stop_test_prompt">Di una frase de parada para probarla</string>
-    <string name="stop_note">Las frases de parada usan la sensibilidad de la frase de activación. Tus grabaciones se quedan en este móvil.</string>
+    <string name="stop_note">Las frases de parada usan la sensibilidad de la frase de activación. Tu reconocimiento de voz comprueba cada grabación. Las grabaciones se guardan solo en este móvil.</string>
     <string name="wake_not_set">Sin configurar</string>
     <string name="wake_enabled">Escuchar la frase de activación</string>
     <string name="wake_enabled_body">Llama a %1$s con la voz, sin tocar el móvil.</string>
@@ -323,9 +362,17 @@
     <string name="wake_headset">Botón de auriculares y coche</string>
     <string name="wake_headset_body">Llama a %1$s con el botón de voz de tus auriculares o del coche.</string>
     <string name="wake_overlay">Mostrar en pantalla</string>
-    <string name="wake_overlay_body">Cuando llamas a %1$s con la voz o con un botón, un panel muestra lo que oye y un botón para pararlo. El botón de encendido también lo para.</string>
+    <string name="wake_overlay_body">Cuando llamas a %1$s con la voz o con un botón, el borde de la pantalla se ilumina y se ve lo que oye, con un botón para pararlo. El botón de encendido también lo para.</string>
+    <string name="overlay_style">Luz de la pantalla</string>
+    <string name="overlay_style_mist">Bruma</string>
+    <string name="overlay_style_mist_body">Un resplandor suave alrededor de la pantalla.</string>
+    <string name="overlay_style_frame">Marco</string>
+    <string name="overlay_style_frame_body">Una banda sólida alrededor de la pantalla. Se ve mejor de lejos.</string>
+    <string name="overlay_listening">Te escucho</string>
+    <string name="overlay_hearing">Te oigo</string>
+    <string name="overlay_text">Tamaño del texto en pantalla</string>
     <string name="wake_screen_on">Encender la pantalla</string>
-    <string name="wake_screen_on_body">Tu frase de activación enciende la pantalla para mostrar el panel.</string>
+    <string name="wake_screen_on_body">Tu frase de activación enciende la pantalla para mostrar que te escucha.</string>
     <string name="wake_overlay_needs_assistant">Necesita a %1$s como asistente predeterminado.</string>
     <string name="wake_notification_talk">Botón Hablar en la notificación</string>
     <string name="wake_notification_talk_body">Llama a %1$s desde la notificación.</string>
@@ -445,6 +492,7 @@
     <string name="tool_open_url_desc">Abrir una web o un enlace de app.</string>
     <string name="tool_show_in_chat_desc">Dejar enlaces, imágenes, código o texto en el chat en vez de leerlos en voz alta.</string>
     <string name="tool_new_conversation_desc">Olvidar los mensajes anteriores cuando lo pidas. La siguiente petición empieza un chat nuevo.</string>
+    <string name="tool_end_conversation_desc">Deja de escuchar cuando descartas la petición o no quieres seguir hablando. El chat se guarda.</string>
     <string name="tool_share_text_desc">Compartir texto con otra app.</string>
     <string name="tool_open_settings_desc">Abrir una página de los ajustes del sistema.</string>
     <string name="tool_device_setting_desc">Cambiar volumen, linterna, brillo, Wi-Fi y similares.</string>
@@ -571,6 +619,7 @@
     <string name="health_error_body">%1$s ha respondido con un error: %2$s. Inténtalo más tarde.</string>
     <string name="health_voice_off_title">La voz está apagada</string>
     <string name="health_voice_off_body">El móvil no escucha tu frase de activación. Permite el micrófono y vuelve a activar la voz.</string>
+    <string name="health_voice_off_stopped">El móvil no escucha tu frase de activación porque el servicio de voz se ha parado. Vuelve a activar la voz.</string>
     <string name="health_wake_pill">Sin frase</string>
     <string name="health_wake_title">Aún no hay frase de activación</string>
     <string name="health_wake_body">%1$s solo responde cuando tocas el micrófono. Graba tu frase de activación para llamar a tu agente con la voz.</string>
@@ -583,6 +632,25 @@
     <string name="health_paused_title">La escucha está en pausa</string>
     <string name="health_paused_body">%1$s no oye tu frase de activación. Reanuda aquí o desde la notificación. Llamar a %1$s con un botón también reanuda la escucha.</string>
     <string name="health_action_resume">Reanudar la escucha</string>
+    <string name="health_setup_pill">Agente sin conectar</string>
+    <string name="health_setup_title">Conecta tu agente</string>
+    <string name="health_setup_body">%1$s aún no tiene agente ni modelo, así que no puede responder. Configura la conexión para empezar.</string>
+    <string name="health_hearing_pill">Reconocimiento no listo</string>
+    <string name="health_hearing_title">El reconocimiento de voz no está listo</string>
+    <string name="health_hearing_body">%1$s. Hasta que esté listo, te oye el reconocedor del teléfono, con menos calidad.</string>
+    <string name="health_hearing_body_none">%1$s. Hasta que esté listo, Marionette no puede oírte: este móvil no tiene otro reconocedor de voz.</string>
+    <string name="health_speaking_pill">Voz no lista</string>
+    <string name="health_speaking_title">La voz de tu agente no está lista</string>
+    <string name="health_speaking_body">%1$s. Hasta que esté lista, habla la voz del teléfono.</string>
+    <string name="health_engine_downloading">%1$s se está descargando (%2$d%%)</string>
+    <string name="health_engine_missing">%1$s no está descargado. Se descarga solo con wifi</string>
+    <string name="health_engine_failed">La descarga de %1$s falló</string>
+    <string name="health_engine_no_key">El servicio en la nube no tiene clave</string>
+    <string name="health_engine_rejected">El servicio en la nube ha rechazado la clave o el modelo (HTTP %1$d). Revisa la clave y el modelo.</string>
+    <string name="health_engine_unavailable">El reconocimiento en el teléfono aún no está disponible en este móvil</string>
+    <string name="health_action_download_now">Descargar ahora</string>
+    <string name="health_action_hearing">Ajustes de reconocimiento</string>
+    <string name="health_action_speaking">Ajustes de voz</string>
     <string name="action_copy">Copiar</string>
     <string name="provider_recommended">Recomendado</string>
     <string name="provider_openclaw_pitch">Un agente personal que aprende de ti, recuerda y usa sus propias herramientas y habilidades. Lo mejor para un asistente.</string>
@@ -603,6 +671,10 @@
     <string name="gateway_unreachable_body">%1$s no responde. Revisa la dirección y que este móvil llega a él. Un gateway fuera de tu red de casa necesita una dirección https.</string>
     <string name="gateway_not_gateway_title">Esto no es un gateway de OpenClaw</string>
     <string name="gateway_not_gateway_body">%1$s responde, pero no como un gateway de OpenClaw. Revisa la dirección y el puerto.</string>
+    <string name="gateway_unhealthy_title">El gateway responde con un error</string>
+    <string name="gateway_unhealthy_body">%1$s responde con HTTP %2$d. Falla el gateway o un proxy delante de él.</string>
+    <string name="gateway_insecure_title">Ha fallado la conexión segura</string>
+    <string name="gateway_insecure_body">%1$s responde, pero ha fallado la conexión segura (TLS): %2$s</string>
     <string name="gateway_needs_secret_title">El gateway pide un token o una contraseña</string>
     <string name="gateway_needs_secret_body">Escríbelo arriba y vuelve a conectar.</string>
     <string name="gateway_rejected_title">Token o contraseña incorrectos</string>
@@ -618,7 +690,7 @@
     <string name="conversation_mode">Conversación</string>
     <string name="conversation_fresh">Nueva tras %1$s sin uso</string>
     <string name="conversation_idle">Empezar una nueva tras</string>
-    <string name="conversation_fresh_body">Tu agente conserva su memoria a largo plazo. Cada petición sigue siendo pequeña.</string>
+    <string name="conversation_fresh_body">Tu agente conserva su memoria a largo plazo. Cada petición sigue siendo pequeña. Con un chat abierto en la pantalla, la voz continúa ese chat.</string>
     <string name="conversation_continuous">Una conversación continua</string>
     <string name="conversation_continuous_body">La conversación nunca se reinicia, así que cada petición lleva más contexto y gasta más tokens.</string>
     <string name="live_progress">Progreso en directo</string>
@@ -635,13 +707,10 @@
     <string-array name="voice_hold_phrases">
         <item>Un segundo.</item>
         <item>Estoy en ello.</item>
-        <item>Echo un ojo.</item>
         <item>Marchando.</item>
         <item>Trabajando en ello.</item>
         <item>Dame un momento.</item>
-        <item>Déjame ver.</item>
         <item>Ahora mismo.</item>
-        <item>Lo miro.</item>
         <item>Voy.</item>
     </string-array>
     <string name="voice_hold_title">Mientras trabaja</string>
@@ -718,6 +787,8 @@
     <string name="chat_archive">Archivar</string>
     <string name="chat_unarchive">Desarchivar</string>
     <string name="chat_options">Opciones del chat</string>
+    <string name="chat_working">Trabajando</string>
+    <string name="chat_unread">Respuesta nueva</string>
     <string name="chat_title_label">Nombre</string>
     <string name="chat_delete_title">¿Borrar este chat?</string>
     <string name="chat_delete_body">“%1$s” se borra de este teléfono. Tu agente puede recordar aún de qué hablasteis.</string>
@@ -738,14 +809,22 @@
     <string name="reply_details_tools">Acciones en el teléfono</string>
     <string name="reply_details_show_context">Ver lo que se envió</string>
     <string name="reply_details_hide_context">Ocultar lo que se envió</string>
-    <string name="model_sheet_title">Modelo y razonamiento</string>
     <string name="model_sheet_open">Cambiar modelo y razonamiento</string>
-    <string name="model_sheet_new_chats">Usar también en chats nuevos</string>
-    <string name="model_sheet_new_chats_off">Solo cambia este chat.</string>
-    <string name="model_sheet_new_chats_on">Cambian este chat y todos los chats nuevos.</string>
     <string name="model_section">Modelo</string>
     <string name="model_agent_default">Modelo propio del agente</string>
-    <string name="model_agent_default_body">El modelo que OpenClaw tiene para este agente</string>
+    <string name="model_agent_tag">Por defecto en OpenClaw</string>
+    <string name="model_only_here">Solo en este chat</string>
+    <string name="model_reset">Restablecer</string>
+    <string name="model_use_new">Usar en chats nuevos</string>
+    <string name="model_seconds_column">s / paso</string>
+    <string name="model_cost_column">$ / paso</string>
+    <string name="model_about">Sobre el tiempo y el coste</string>
+    <string name="model_back">Volver a la lista de modelos</string>
+    <string name="thinking_agent_default">Por defecto en OpenClaw: %1$s.</string>
+    <string name="thinking_off_short">No</string>
+    <string name="thinking_max_short">Máx.</string>
+    <string name="thinking_auto_short">Auto</string>
+    <string name="work_exit">Código %1$d</string>
     <string name="model_all">Todos los modelos</string>
     <string name="model_search">Buscar modelos</string>
     <string name="model_loading">Cargando modelos…</string>
@@ -754,7 +833,7 @@
     <string name="model_pair_needed">Vincula este teléfono con OpenClaw para elegir el modelo y el nivel de razonamiento.</string>
     <string name="model_pair_open">Abrir Modelo y conexión</string>
     <string name="thinking_section">Razonamiento</string>
-    <string name="thinking_body">Más razonamiento da mejores respuestas a preguntas difíciles. Las respuestas tardan más y cuestan más.</string>
+    <string name="thinking_body">Más razonamiento ayuda con preguntas difíciles, pero las respuestas tardan y cuestan más.</string>
     <string name="thinking_auto">Automático</string>
     <string name="thinking_off">Desactivado</string>
     <string name="thinking_low">Bajo</string>
@@ -788,7 +867,6 @@
     <string name="model_cost_step">~%1$s $ por paso</string>
     <string name="model_time_step">%1$s s por paso (medido)</string>
     <string name="model_latency_note">Cada paso con herramientas es una llamada más al modelo. Los modelos grandes y más razonamiento añaden segundos y coste de salida a cada paso. Los chats largos añaden tokens de entrada a cada paso. Los precios son los de lista de OpenRouter para los tokens que usan tus chats.</string>
-    <string name="thinking_measured">Medido con este modelo: %1$s</string>
 
     <string name="voice_test_title">Prueba de voz</string>
     <string name="voice_test_entry_body">Graba tu voz a varias distancias y ruidos cotidianos para ajustar la detección de la frase.</string>
@@ -838,6 +916,8 @@
     <string name="wake_step_repeat">Repetir paso</string>
     <string name="wake_step_starts_in">La grabación empieza en %1$d s</string>
     <string name="wake_step_rejected">Ese paso solo tenía ruido. Repítelo y di la frase un poco más alto.</string>
+    <string name="stop_step_unheard">No se entiende “%1$s” en la grabación: solo hay ruido u otras palabras. Repítela más cerca o en un sitio más silencioso.</string>
+    <string name="wake_step_save_failed">No se ha podido guardar la grabación. Repite este paso.</string>
     <string name="audio_devices_title">Dispositivos de audio</string>
     <string name="audio_devices_intro">Marionette recuerda cada dispositivo de audio que conectas. Si hay varios conectados, usa el primero de la lista que puede usar. Toca un dispositivo para elegir su micro y su altavoz.</string>
     <string name="audio_devices_phone">Teléfono</string>
@@ -892,15 +972,28 @@
     <string name="audio_kind_bluetooth">Dispositivo Bluetooth</string>
     <string name="error_no_answer">Tu agente no ha respondido a tiempo. Inténtalo de nuevo.</string>
     <string name="error_not_delivered">No he podido enviar tu mensaje porque no hay conexión. Inténtalo cuando tengas cobertura.</string>
-    <string name="error_not_finished">He hecho una parte, pero se ha cortado la conexión antes de terminar. Compruébalo antes de pedirlo otra vez.</string>
-    <string name="error_network_cut">Tu mensaje ha llegado, pero se ha cortado la conexión antes de la respuesta. Pídelo de nuevo.</string>
+    <string name="error_unreachable">No he podido contactar con tu agente. Comprueba la dirección del servidor y la VPN.</string>
+    <string name="error_upload_stalled">No he podido enviar tu mensaje: la conexión se ha atascado.</string>
+    <string name="error_background_lost">No he podido traer la respuesta de la tarea en segundo plano. Pregúntale a tu agente cómo ha quedado.</string>
     <string name="voice_network_slow">La conexión va lenta. Sigo intentándolo.</string>
-    <string name="voice_stt_failed">No te he entendido. Repítelo, por favor.</string>
+    <string name="voice_retry_network">No he podido contactar con tu agente. Lo intento otra vez.</string>
+    <string name="voice_retry_server">Tu agente está ocupado. Lo intento otra vez.</string>
+    <string name="voice_stt_failed">No he podido transcribir lo que has dicho. Repítelo, por favor.</string>
+    <string name="voice_stt_unavailable">El reconocimiento de voz no está disponible. Revisa el motor de voz en los ajustes de Marionette.</string>
     <string name="voice_confirm_again">¿Sí o no?</string>
     <string name="voice_resend_queued">No hay conexión. Te lo envío en cuanto vuelva.</string>
-    <string name="voice_resend_now">Ha vuelto la conexión. Envío tu mensaje.</string>
+    <string name="voice_resend_queued_unreachable">No he podido contactar con tu agente. Te lo envío cuando responda.</string>
+    <string name="voice_resend_queued_stalled">La conexión se ha atascado. Te lo envío en cuanto pueda.</string>
+    <string name="voice_resend_queued_stt">No he podido contactar con el servicio de transcripción. Te lo envío cuando responda.</string>
+    <string name="voice_replies_off">Las respuestas habladas están apagadas. Di \'activa las respuestas habladas\' para volver a oírme.</string>
+    <string name="voice_resend_now">Ha vuelto la conexión y he enviado tu mensaje.</string>
+    <string name="voice_resend_now_reachable">Tu agente vuelve a responder y le he enviado tu mensaje.</string>
+    <string name="voice_resend_sent">He enviado tu mensaje pendiente.</string>
     <string name="voice_done">Hecho.</string>
     <string name="voice_no_answer">No oí respuesta, así que no lo he hecho.</string>
+    <string name="voice_not_asked_call">No lo he hecho: estabas en una llamada y no pude preguntarte.</string>
+    <string name="voice_stopped_no_action">Lo he parado. No lo he hecho.</string>
+    <string name="voice_answer_not_understood">No he podido entender tu respuesta, así que no lo he hecho.</string>
     <string name="spoken_timer">Temporizador puesto: %1$s.</string>
     <string name="spoken_alarm">Alarma puesta: %1$s.</string>
     <string name="spoken_alarms">Alarmas puestas: %1$s.</string>
@@ -965,7 +1058,6 @@
     <string name="volume_normal">Normal</string>
     <string name="suggestion_calendar">¿Qué tengo hoy?</string>
     <string name="suggestion_music">Pon música tranquila</string>
-    <string name="suggestion_message">Dile a Ana que voy de camino</string>
     <string name="suggestion_place">Busca una farmacia cerca</string>
     <string name="onboarding_no_key_title">¿Aún no tienes clave?</string>
     <string name="onboarding_no_key_body">%1$s necesita una cuenta en un proveedor de IA. Toca Conseguir una clave arriba, crea la clave, cópiala y pégala aquí. Tarda unos dos minutos. También puedes configurarlo más tarde en Ajustes.</string>
@@ -985,10 +1077,13 @@
     <string name="shortcut_new_chat">Chat nuevo</string>
     <string name="shortcut_pause">Pausar o reanudar la escucha</string>
     <string name="progress_title">%1$s está trabajando</string>
+    <string name="progress_title_sending">Enviando a %1$s</string>
+    <string name="progress_title_retrying">Reenviando a %1$s</string>
     <string name="share_target">Preguntar a Marionette</string>
     <string name="widget_description">Habla con tu agente y mira su última respuesta.</string>
     <string name="widget_listening">Escuchando tu frase de activación</string>
     <string name="widget_paused">Escucha en pausa</string>
+    <string name="widget_not_listening">No escucha tu frase de activación</string>
     <string name="widget_hint">Toca el micro para hablar</string>
     <string name="attach_title">Adjuntar</string>
     <string name="attach_camera">Hacer una foto</string>
@@ -1022,4 +1117,46 @@
     <string name="tool_show_links">Tarjetas de enlaces</string>
     <string name="tool_show_links_desc">En chats escritos, mostrar páginas web como tarjetas que puedes abrir.</string>
     <string name="category_chat">Chat escrito</string>
+    <string name="onboarding_missing_name">Escribe un nombre para continuar.</string>
+    <string name="onboarding_missing_backend">Rellena los campos de arriba o toca Configurar más tarde.</string>
+    <string name="onboarding_missing_access">Permite los accesos esenciales de arriba para continuar.</string>
+    <string name="onboarding_missing_recording">Termina la grabación para continuar.</string>
+    <string name="onboarding_test_continue">Probar y continuar</string>
+    <string name="onboarding_done_later">%1$s aún no está conectado a un servicio de IA. Abre Ajustes y luego Modelo y conexión para conectarlo. Después toca el micrófono o di tu frase de activación.</string>
+    <string name="onboarding_no_gateway_title">¿No tienes servidor OpenClaw?</string>
+    <string name="onboarding_no_gateway_body">OpenClaw es un servidor que ejecutas tú. Si no tienes uno, vuelve atrás y elige un proveedor alojado, por ejemplo OpenRouter. También puedes configurar a %1$s más tarde en Ajustes.</string>
+    <string name="onboarding_no_server_title">¿Aún no tienes servidor?</string>
+    <string name="onboarding_no_server_body">Escribe la dirección de un servidor compatible con OpenAI en tu red, por ejemplo Ollama o LM Studio. Si no tienes uno, vuelve atrás y elige un proveedor alojado. También puedes configurar a %1$s más tarde en Ajustes.</string>
+    <string name="suggestion_recipe">Enséñame una receta de tortitas</string>
+    <string name="home_hint_wake">Di “%1$s” o toca el micrófono.</string>
+    <string name="home_hint_mic">Toca el micrófono para hablar o escribe abajo.</string>
+    <string name="voice_hold_late">Sigo con ello.</string>
+    <string name="voice_no_request">No he oído ninguna petición.</string>
+    <string name="home_listening_follow_up">¿Algo más? Dilo</string>
+    <string name="voice_resend_reply">Sobre “%1$s”: %2$s</string>
+    <string name="voice_resend_dropped_audio">No pude enviar tu petición de voz anterior. Pídelo otra vez si aún lo necesitas.</string>
+    <string name="voice_steps_failed">Esto no ha funcionado: %1$s.</string>
+    <string name="error_done_so_far">Hecho hasta ahora: %1$s</string>
+    <string-array name="voice_repeat_phrases">
+        <item>repite</item>
+        <item>repítelo</item>
+        <item>repite eso</item>
+        <item>repite por favor</item>
+        <item>repítelo por favor</item>
+        <item>qué has dicho</item>
+        <item>qué dijiste</item>
+        <item>dilo otra vez</item>
+        <item>puedes repetir</item>
+        <item>puedes repetirlo</item>
+        <item>puedes repetir eso</item>
+        <item>cómo</item>
+    </string-array>
+    <string name="voice_nothing_to_repeat">Aún no tengo nada que repetir.</string>
+    <string name="home_model_reset">Modelo restablecido a %1$s</string>
+    <string name="health_quiet_pill">Silencio hasta %1$s</string>
+    <string name="health_quiet_title">Horas silenciosas</string>
+    <string name="health_quiet_body">%1$s no escucha la frase de activación hasta las %2$s. Reanuda para escuchar los próximos 30 minutos. Puedes cambiar las horas silenciosas en Ajustes, Frase de activación.</string>
+    <string name="notification_quiet">Horas silenciosas hasta las %1$s</string>
+    <string name="home_banner_missing_one">Manos libres necesita: %1$s. El chat escrito funciona.</string>
+    <string name="home_banner_missing_more">Manos libres necesita: %1$s y %2$d más. El chat escrito funciona.</string>
 </resources>
